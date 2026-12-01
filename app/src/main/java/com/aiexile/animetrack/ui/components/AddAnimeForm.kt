@@ -23,8 +23,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -38,7 +36,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +43,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +59,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import com.aiexile.animetrack.R
 import com.aiexile.animetrack.model.AnimeStatus
 import com.aiexile.animetrack.ui.theme.LocalAnimeColors
@@ -183,9 +180,7 @@ fun AddAnimeForm(
         
         DateSelectors(
             status = formState.status,
-            startDate = formState.startDate,
             finishDate = formState.finishDate,
-            onStartDateChange = { onFormStateChange(formState.copy(startDate = it)) },
             onFinishDateChange = { onFormStateChange(formState.copy(finishDate = it)) }
         )
 
@@ -562,108 +557,48 @@ private fun RatingSelector(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DateSelectors(
     status: AnimeStatus,
-    startDate: Long?,
     finishDate: Long?,
-    onStartDateChange: (Long?) -> Unit,
     onFinishDateChange: (Long?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showStartDatePicker by remember { mutableStateOf(false) }
-    var showFinishDatePicker by remember { mutableStateOf(false) }
-    
-    Column(modifier = modifier.fillMaxWidth()) {
-        when (status) {
-            AnimeStatus.WATCHING -> {
-                Text(
-                    text = stringResource(R.string.add_anime_watching_status),
-                    fontSize = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-            }
-            AnimeStatus.COMPLETED -> {
-                DatePickerField(
-                    label = stringResource(R.string.add_anime_finish_date),
-                    date = finishDate,
-                    onClick = { showFinishDatePicker = true },
-                    onClear = { onFinishDateChange(null) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            AnimeStatus.DROPPED -> {
-                DatePickerField(
-                    label = stringResource(R.string.add_anime_dropped_date),
-                    date = finishDate,
-                    onClick = { showFinishDatePicker = true },
-                    onClear = { onFinishDateChange(null) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            AnimeStatus.PLANNED -> {
-                Text(
-                    text = stringResource(R.string.add_anime_planned_status),
-                    fontSize = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-            }
-        }
+    var showFinishDatePicker by rememberSaveable { mutableStateOf(false) }
+    val label = when (status) {
+        AnimeStatus.COMPLETED -> stringResource(R.string.add_anime_finish_date)
+        AnimeStatus.DROPPED -> stringResource(R.string.add_anime_dropped_date)
+        else -> null
     }
-    
-    if (showStartDatePicker) {
-        DatePickerDialog(
-            onDismissRequest = { showStartDatePicker = false },
-            modifier = Modifier.dialogBlurBehind(),
-            confirmButton = {
-                TextButton(
-                    onClick = { showStartDatePicker = false }
-                ) {
-                    Text(stringResource(R.string.common_ok))
-                }
-            },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            val datePickerState = rememberDatePickerState(
-                initialSelectedDateMillis = startDate ?: System.currentTimeMillis()
+
+    if (label != null) {
+        DatePickerField(
+            label = label,
+            date = finishDate,
+            onClick = { showFinishDatePicker = true },
+            modifier = modifier.fillMaxWidth()
+        )
+        if (showFinishDatePicker) {
+            WatchDatePickerDialog(
+                title = label,
+                timestamp = finishDate,
+                onConfirm = { date ->
+                    if (date != finishDate) onFinishDateChange(date)
+                    showFinishDatePicker = false
+                },
+                onDismiss = { showFinishDatePicker = false }
             )
-            DatePicker(
-                state = datePickerState,
-                showModeToggle = false
-            )
-            LaunchedEffect(datePickerState.selectedDateMillis) {
-                onStartDateChange(datePickerState.selectedDateMillis)
-            }
         }
-    }
-    
-    if (showFinishDatePicker) {
-        DatePickerDialog(
-            onDismissRequest = { showFinishDatePicker = false },
-            modifier = Modifier.dialogBlurBehind(),
-            confirmButton = {
-                TextButton(
-                    onClick = { showFinishDatePicker = false }
-                ) {
-                    Text(stringResource(R.string.common_ok))
-                }
-            },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            val datePickerState = rememberDatePickerState(
-                initialSelectedDateMillis = finishDate ?: System.currentTimeMillis()
-            )
-            DatePicker(
-                state = datePickerState,
-                showModeToggle = false
-            )
-            LaunchedEffect(datePickerState.selectedDateMillis) {
-                onFinishDateChange(datePickerState.selectedDateMillis)
-            }
-        }
+    } else {
+        Text(
+            text = stringResource(
+                if (status == AnimeStatus.WATCHING) R.string.add_anime_watching_status
+                else R.string.add_anime_planned_status
+            ),
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = modifier.fillMaxWidth().padding(vertical = 8.dp)
+        )
     }
 }
 
@@ -702,7 +637,6 @@ private fun DatePickerField(
     label: String,
     date: Long?,
     onClick: () -> Unit,
-    onClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier) {
@@ -712,42 +646,26 @@ private fun DatePickerField(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 4.dp)
         )
-        
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(onClick = onClick)
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    painter = rememberAppIconPainter(AppIcon.CALENDAR_MONTH),
-                    contentDescription = null,
-                    tint = if (date != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = if (date != null) formatDate(date) else stringResource(R.string.add_anime_select_date),
-                    fontSize = 16.sp,
-                    color = if (date != null) MaterialTheme.colorScheme.onSurface 
-                           else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            
-            if (date != null) {
-                TextButton(onClick = onClear) {
-                    Text(
-                        text = stringResource(R.string.common_clear),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            Icon(
+                painter = rememberAppIconPainter(AppIcon.CALENDAR_MONTH),
+                contentDescription = null,
+                tint = if (date != null) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = if (date != null) formatDate(date) else stringResource(R.string.add_anime_select_date),
+                fontSize = 16.sp,
+                color = if (date != null) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
