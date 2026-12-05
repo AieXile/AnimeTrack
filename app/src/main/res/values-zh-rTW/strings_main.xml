@@ -65,6 +65,11 @@
     <string name="detail_air_date_mode_year_month">僅年月</string>
     <string name="detail_year_label">年</string>
     <string name="detail_month_label">月</string>
+    <string name="date_picker_day_label">日</string>
+    <string name="date_picker_previous_value">選擇上一項</string>
+    <string name="date_picker_next_value">選擇下一項</string>
+    <string name="date_picker_today">選今天</string>
+    <string name="date_picker_this_month">選本月</string>
     <string name="detail_total_episodes_format">全 %1$d 集</string>
     <string name="detail_ongoing_with_eps_format">連載中 (更新至 %1$d 集)</string>
     <string name="detail_ongoing">連載中</string>

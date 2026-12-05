@@ -10,6 +10,7 @@ lifecycleRuntimeKtx = "2.11.1"
 activityCompose = "1.13.0"
 composeBom = "2026.11.01"
 composeRatingbar = "1.2.3"
+composePickers = "0.7.0"
 navigationCompose = "2.10.2"
 coil = "2.7.0"
 room = "2.8.5"
@@ -57,6 +58,7 @@ androidx-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit
 androidx-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-material3-windowsizeclass = { group = "androidx.compose.material3", name = "material3-window-size-class" }
 compose-ratingbar = { group = "io.github.a914-gowtham", name = "compose-ratingbar", version.ref = "composeRatingbar" }
+compose-pickers = { group = "io.github.kez-lab", name = "compose-pickers", version.ref = "composePickers" }
 androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycleRuntimeKtx" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }

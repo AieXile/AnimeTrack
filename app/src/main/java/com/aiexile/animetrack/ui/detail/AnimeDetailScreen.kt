@@ -67,8 +67,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -82,7 +80,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,6 +92,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -178,6 +176,7 @@ import com.aiexile.animetrack.ui.components.DetailCoverStatusBadge
 import com.aiexile.animetrack.ui.components.DetailTitleStatusBadge
 import com.aiexile.animetrack.ui.components.EmptyCoverPlaceholder
 import com.aiexile.animetrack.ui.components.ShimmerText
+import com.aiexile.animetrack.ui.components.WatchDatePickerDialog
 import com.aiexile.animetrack.ui.components.chrome.AppScaffold
 import com.aiexile.animetrack.ui.components.chrome.LocalAdvancedBlurConfig
 import com.aiexile.animetrack.ui.components.liquidglass.DampedDragAnimation
@@ -2555,7 +2554,7 @@ private fun StatusCard(
     onFinishDateChange: (Long?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showDatePicker by remember { mutableStateOf(false) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
 
     DetailCard(modifier = modifier) {
         Text(
@@ -2619,42 +2618,15 @@ private fun StatusCard(
     }
 
     if (showDatePicker) {
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            modifier = Modifier.dialogBlurBehind(),
-            confirmButton = {
-                TextButton(
-                    onClick = { showDatePicker = false }
-                ) {
-                    Text(stringResource(R.string.common_ok))
-                }
+        WatchDatePickerDialog(
+            title = stringResource(R.string.detail_finish_date),
+            timestamp = finishDate,
+            onConfirm = { date ->
+                if (date != finishDate) onFinishDateChange(date)
+                showDatePicker = false
             },
-            dismissButton = {
-                if (finishDate != null) {
-                    TextButton(
-                        onClick = {
-                            onFinishDateChange(null)
-                            showDatePicker = false
-                        }
-                    ) {
-                        Text(stringResource(R.string.common_clear))
-                    }
-                }
-            }
-        ) {
-            val datePickerState = rememberDatePickerState(
-                initialSelectedDateMillis = finishDate ?: System.currentTimeMillis()
-            )
-            DatePicker(
-                state = datePickerState,
-                showModeToggle = false
-            )
-            LaunchedEffect(datePickerState.selectedDateMillis) {
-                datePickerState.selectedDateMillis?.let {
-                    onFinishDateChange(it)
-                }
-            }
-        }
+            onDismiss = { showDatePicker = false }
+        )
     }
 }
 

@@ -65,6 +65,11 @@
     <string name="detail_air_date_mode_year_month">Year &amp; month</string>
     <string name="detail_year_label">Year</string>
     <string name="detail_month_label">Month</string>
+    <string name="date_picker_day_label">Day</string>
+    <string name="date_picker_previous_value">Select previous value</string>
+    <string name="date_picker_next_value">Select next value</string>
+    <string name="date_picker_today">Use today</string>
+    <string name="date_picker_this_month">Use this month</string>
     <string name="detail_total_episodes_format">%1$d episodes total</string>
     <string name="detail_ongoing_with_eps_format">Ongoing (updated to ep %1$d)</string>
     <string name="detail_ongoing">Ongoing</string>
