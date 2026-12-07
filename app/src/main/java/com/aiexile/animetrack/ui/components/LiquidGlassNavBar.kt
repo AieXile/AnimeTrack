@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -39,6 +41,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
@@ -49,6 +52,7 @@ import com.aiexile.animetrack.data.log.AppLogManager
 import com.aiexile.animetrack.ui.components.liquidglass.DampedDragAnimation
 import com.aiexile.animetrack.ui.components.liquidglass.InteractiveHighlight
 import com.aiexile.animetrack.ui.theme.isAppDarkTheme
+import com.hakim.liquify.liquify
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -88,6 +92,7 @@ internal fun LiquidGlassNavBar(
     pagerState: PagerState?,
     labelMode: NavigationLabelMode,
     backdrop: Backdrop,
+    useLiquifyGroup: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     // 跟随应用内主题选择（而非系统暗色），保证 app 切暗色时玻璃底色同步切换
@@ -243,12 +248,18 @@ internal fun LiquidGlassNavBar(
         }
 
         // ===== 1. 胶囊容器（54dp 液态玻璃 + 可见可点击的 Tab）=====
-        Row(
+        val capsuleShape = remember { Capsule() }
+        val capsuleSurfaceModifier = if (useLiquifyGroup) {
+            Modifier
+                .offset { IntOffset(panelOffset.fastRoundToInt(), 0) }
+                .liquify(shape = capsuleShape)
+                .clip(capsuleShape)
+        } else {
             Modifier
                 .graphicsLayer { translationX = panelOffset }
                 .drawLiquidGlass(
                     backdrop = backdrop,
-                    shape = { Capsule() },
+                    shape = { capsuleShape },
                     spec = glassSpec,
                     layerBlock = {
                         // 按压浮块时整条胶囊轻微放大（与浮块放大联动）
@@ -258,6 +269,10 @@ internal fun LiquidGlassNavBar(
                         scaleY = scale
                     }
                 )
+        }
+        Row(
+            Modifier
+                .then(capsuleSurfaceModifier)
                 .then(interactiveHighlight.modifier)
                 .height(54f.dp)
                 .fillMaxWidth()

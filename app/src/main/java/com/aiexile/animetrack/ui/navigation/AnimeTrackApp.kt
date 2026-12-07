@@ -10,8 +10,9 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -110,12 +111,20 @@ import com.aiexile.animetrack.ui.components.LiquidGlassNavBackdropBlur
 import com.aiexile.animetrack.ui.components.SideNavigationRail
 import com.aiexile.animetrack.ui.components.chrome.LocalAdvancedBlurConfig
 import com.aiexile.animetrack.ui.components.isCompactWidth
+import com.aiexile.animetrack.ui.components.liquidGlassCapsuleMaterial
+import com.aiexile.animetrack.ui.components.toLiquifyBackdrop
 import com.aiexile.animetrack.ui.theme.LocalChromeStyle
+import com.aiexile.animetrack.ui.theme.isAppDarkTheme
+import com.aiexile.animetrack.ui.home.BesideNavAddFab
+import com.aiexile.animetrack.ui.home.BesideNavFabGap
 import com.aiexile.animetrack.ui.home.BesideNavFabSize
-import com.aiexile.animetrack.ui.home.BesideNavFabSlot
 import com.aiexile.animetrack.ui.home.BesideNavFabSlotWidth
-import com.aiexile.animetrack.ui.home.besideNavFabSquish
+import com.aiexile.animetrack.ui.home.BesideNavScrollToTopFab
+import com.aiexile.animetrack.ui.home.BesideNavSlotBottomPadding
 import com.aiexile.animetrack.ui.home.HomeFloatingActions
+import com.hakim.liquify.GlassLook
+import com.hakim.liquify.LiquidGlassGroup
+import com.hakim.liquify.LiquifyTheme
 import com.aiexile.animetrack.ui.home.HomeScreen
 import com.aiexile.animetrack.ui.home.smoothScrollToTop
 import com.aiexile.animetrack.ui.home.HomeTopBarLayer
@@ -1524,18 +1533,22 @@ private fun MainOverlay(
                 )
             }
         } else if (isCapsuleNav) {
-            // 「导航栏旁」FAB：主页时胶囊右端预留按钮槽宽度，离开主页预留动画归零、
-            // 胶囊平滑回位重新居中（加号仅主页显示，与右下角 FAB 行为一致）
+            // 「导航栏旁」FAB：主页时胶囊左缩让位，添加按钮从胶囊右端以 Metaball 流体融合拉出；
+            // 离开主页时添加按钮缩回胶囊右端并融为一体，回到顶部按钮独立在上方原地显隐。
             val fabBesideNav = fabLocation == FabLocation.NAV_BAR
-            val navFabReserve = animateDpAsState(
-                targetValue = if (fabBesideNav && isHomePage) BesideNavFabSlotWidth else 0.dp,
-                animationSpec = tween(300, easing = FastOutSlowInEasing),
-                label = "navFabReserve"
+            val navFabMorphProgress = animateFloatAsState(
+                targetValue = if (fabBesideNav && isHomePage) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 260f),
+                label = "navFabMorph"
             )
-            // 连续宽度只在测量、位移和图层阶段消费，不让整个 MainOverlay 逐帧重组。
-            val reserveEndWidth = remember(navFabReserve) { { navFabReserve.value } }
+            val readMorphProgress = remember(navFabMorphProgress) { { navFabMorphProgress.value } }
+            val reserveEndWidth = remember(navFabMorphProgress) {
+                { BesideNavFabSlotWidth * navFabMorphProgress.value.coerceIn(0f, 1f) }
+            }
+            val showAddMember = fabBesideNav && navFabMorphProgress.value > 0.008f
+            val isLiquidGlass = chromeStyle == ChromeStyle.LIQUID_GLASS
             // 导航栏四周磨砂层已下移到 CapsuleNavLayout（与采样源同层，避免转场后
-            // 跨层坐标偏移导致屏幕最底部失去模糊），此处只渲染胶囊本体
+            // 跨层坐标偏移导致屏幕最底部失去模糊），此处只渲染胶囊与按钮
             AnimatedVisibility(
                 visibleState = capsuleNavTransition,
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -1543,58 +1556,99 @@ private fun MainOverlay(
                 exit = fadeOut(navFadeSpec) + slideOutVertically(navSlideSpec) { it }
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    CapsuleNavigationBar(
-                        currentRoute = currentRoute,
-                        visiblePages = visiblePages,
-                        onNavigate = onNavigate,
-                        pagerState = pagerState,
-                        jumpTarget = navJumpTarget,
-                        labelMode = navigationLabelMode,
-                        hazeState = hazeState,
-                        style = chromeStyle,
-                        blurConfig = advancedBlurConfig,
-                        backdrop = navBackdrop,
-                        reserveEndWidth = reserveEndWidth,
-                        // 底边锁定 Box 底边：按钮槽（含回到顶部）比胶囊高会撑大本 Box，
-                        // 不锁定则胶囊默认贴顶边、跟随按钮槽显隐上下浮动
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                    )
-                    // 「导航栏旁」按钮槽：加号 52dp（略小于胶囊高 54dp），
-                    // bottom padding 25dp = 胶囊边距 24dp + 半高差 (54-52)/2，与胶囊中心对齐，
-                    // 右端 32dp 边距与胶囊一致。
-                    // 注意：本槽与胶囊一样**不能**消费 navigationBars inset——胶囊自身只留
-                    // 24dp 底边距（CapsuleNavigationBar 内部无任何 WindowInsets），若此处加
-                    // navigationBarsPadding()，加号会按系统上报的手势提示条高度（0～24dp，
-                    // 三键导航约 48dp）整体上浮，而胶囊不动，两者中心线随机型不同错开。
-                    // 滑入滑出由 navFabReserve 同一动画源驱动：
-                    // 进主页时按钮从屏幕右缘外随胶囊让位同步滑入，离主页时同步滑出，
-                    // 任意时刻与胶囊的间距从 32dp 平滑收窄至设计间隔 12dp，
-                    // 机制上杜绝「按钮先出现遮挡正在让位的胶囊」
+                    if (isLiquidGlass && fabBesideNav) {
+                        val darkTheme = isAppDarkTheme()
+                        val liquifyBackdrop = remember(navBackdrop) { navBackdrop.toLiquifyBackdrop() }
+                        val capsuleMaterial = remember(darkTheme) { liquidGlassCapsuleMaterial(darkTheme) }
+                        LiquifyTheme(
+                            backdrop = liquifyBackdrop,
+                            material = capsuleMaterial,
+                            look = GlassLook.Liquid,
+                            darkTheme = darkTheme
+                        ) {
+                            LiquidGlassGroup(
+                                modifier = Modifier.fillMaxWidth(),
+                                material = capsuleMaterial,
+                                merge = 0.70f,
+                                contentAlignment = Alignment.BottomCenter
+                            ) {
+                                CapsuleNavigationBar(
+                                    currentRoute = currentRoute,
+                                    visiblePages = visiblePages,
+                                    onNavigate = onNavigate,
+                                    pagerState = pagerState,
+                                    jumpTarget = navJumpTarget,
+                                    labelMode = navigationLabelMode,
+                                    hazeState = hazeState,
+                                    style = chromeStyle,
+                                    blurConfig = advancedBlurConfig,
+                                    backdrop = navBackdrop,
+                                    reserveEndWidth = reserveEndWidth,
+                                    useLiquifyGroup = true,
+                                    modifier = Modifier.align(Alignment.BottomCenter)
+                                )
+                                if (showAddMember) {
+                                    BesideNavAddFab(
+                                        progress = readMorphProgress,
+                                        enabled = isHomePage && navFabMorphProgress.value > 0.5f,
+                                        onAddClick = onAddAnimeClick,
+                                        hazeState = hazeState,
+                                        style = chromeStyle,
+                                        blurConfig = advancedBlurConfig,
+                                        backdrop = navBackdrop,
+                                        useLiquifyGroup = true,
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(end = 32.dp, bottom = BesideNavSlotBottomPadding)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        if (showAddMember) {
+                            BesideNavAddFab(
+                                progress = readMorphProgress,
+                                enabled = isHomePage && navFabMorphProgress.value > 0.5f,
+                                onAddClick = onAddAnimeClick,
+                                hazeState = hazeState,
+                                style = chromeStyle,
+                                blurConfig = advancedBlurConfig,
+                                backdrop = navBackdrop,
+                                useLiquifyGroup = false,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(end = 32.dp, bottom = BesideNavSlotBottomPadding)
+                            )
+                        }
+                        CapsuleNavigationBar(
+                            currentRoute = currentRoute,
+                            visiblePages = visiblePages,
+                            onNavigate = onNavigate,
+                            pagerState = pagerState,
+                            jumpTarget = navJumpTarget,
+                            labelMode = navigationLabelMode,
+                            hazeState = hazeState,
+                            style = chromeStyle,
+                            blurConfig = advancedBlurConfig,
+                            backdrop = navBackdrop,
+                            reserveEndWidth = reserveEndWidth,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
                     if (fabBesideNav) {
-                        // 按钮完全滑出屏幕所需位移：右端边距 32dp + 按钮宽 52dp
-                        val besideNavFabSlideOut = BesideNavFabSize + 32.dp
-                        BesideNavFabSlot(
-                            showScrollToTop = showScrollToTop,
+                        BesideNavScrollToTopFab(
+                            visible = isHomePage && showScrollToTop,
                             onScrollToTop = onScrollToTop,
-                            onAddClick = onAddAnimeClick,
                             hazeState = hazeState,
                             style = chromeStyle,
                             blurConfig = advancedBlurConfig,
                             backdrop = navBackdrop,
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                // 与胶囊同一基准：胶囊底边距 24dp 只从窗口底算起，不叠系统栏 inset，
-                                // 故此处只叠 25dp 底边距（勿加 navigationBarsPadding，见上方说明）
-                                .padding(end = 32.dp, bottom = 25.dp)
-                                .offset {
-                                    IntOffset(
-                                        x = (besideNavFabSlideOut *
-                                            (1f - navFabReserve.value / BesideNavFabSlotWidth)).roundToPx(),
-                                        y = 0
-                                    )
-                                }
-                                // 挤压形变：随滑入进度压扁→回弹，与滑移同源无独立时序
-                                .besideNavFabSquish(reserveEndWidth)
+                                .padding(
+                                    end = 32.dp,
+                                    bottom = BesideNavSlotBottomPadding + BesideNavFabSize + BesideNavFabGap
+                                )
                         )
                     }
                 }

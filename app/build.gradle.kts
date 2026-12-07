@@ -180,6 +180,7 @@ dependencies {
     implementation(libs.haze)
     implementation(libs.backdrop)
     implementation(libs.kyant.shapes)
+    implementation(libs.liquify)
     // LazyGrid 拖拽排序（主界面手动排序模式）
     implementation(libs.reorderable)
     // 桌面组件：Glance 提供 Compose 风格的 AppWidget DSL（系统由 RemoteViews 渲染）。

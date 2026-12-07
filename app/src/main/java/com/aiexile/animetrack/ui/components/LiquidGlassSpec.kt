@@ -6,10 +6,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.aiexile.animetrack.ui.theme.isAppDarkTheme
+import com.hakim.liquify.Backdrop as LiquifyBackdrop
+import com.hakim.liquify.GlassMaterial
+import com.hakim.liquify.GlassRim
+import com.hakim.liquify.GlassShadow
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.BackdropEffectScope
 import com.kyant.backdrop.drawBackdrop
@@ -139,6 +146,38 @@ fun liquidGlassSpec(kind: LiquidGlassKind, darkTheme: Boolean): LiquidGlassSpec 
 @Composable
 fun liquidGlassSpec(kind: LiquidGlassKind): LiquidGlassSpec =
     liquidGlassSpec(kind, isAppDarkTheme())
+
+/** 将主工程的 kyant `Backdrop` 桥接为 `3bdul7akim/liquify` 所需的 `Backdrop`，复用现有 `navBackdrop`。 */
+internal fun Backdrop.toLiquifyBackdrop(): LiquifyBackdrop = object : LiquifyBackdrop {
+    override val isCoordinatesDependent: Boolean
+        get() = this@toLiquifyBackdrop.isCoordinatesDependent
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?
+    ) {
+        with(this@toLiquifyBackdrop) {
+            drawBackdrop(density = density, coordinates = coordinates, layerBlock = layerBlock)
+        }
+    }
+}
+
+/** 胶囊与导航栏旁添加按钮共用的 `Liquify` 融合材质，复用 `Capsule` 规格的底色、模糊与深度折射。 */
+internal fun liquidGlassCapsuleMaterial(darkTheme: Boolean): GlassMaterial {
+    val spec = liquidGlassSpec(LiquidGlassKind.Capsule, darkTheme)
+    return GlassMaterial(
+        blurRadius = spec.blurRadius,
+        refractionHeight = spec.lensRefractionHeight,
+        refractionAmount = spec.lensRefractionAmount,
+        saturation = spec.saturation,
+        tint = spec.containerColor,
+        depthEffect = spec.lensDepthEffect,
+        rim = GlassRim.Default,
+        shadow = GlassShadow.Default,
+        refractionBySize = true
+    )
+}
 
 /**
  * 按 [spec] 渲染一块液态玻璃（采样 [backdrop] 内容 + 饱和度 + blur + lens + 底色）。
