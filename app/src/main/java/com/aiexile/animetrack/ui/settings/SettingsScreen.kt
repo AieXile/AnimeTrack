@@ -1,13 +1,23 @@
 package com.aiexile.animetrack.ui.settings
 
+import android.graphics.Bitmap
+import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import com.aiexile.animetrack.ui.icons.rememberAppIconPainter
 import com.aiexile.animetrack.ui.icons.AppIcon
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
@@ -16,6 +26,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -24,15 +41,18 @@ import com.aiexile.animetrack.ui.components.SquircleShape
 import com.aiexile.animetrack.ui.components.chrome.AppScaffold
 import com.aiexile.animetrack.ui.components.dialogBlurBehind
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -40,9 +60,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
@@ -50,14 +77,25 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.foundation.shape.CircleShape
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.aiexile.animetrack.R
+import com.aiexile.animetrack.data.ChromeStyle
+import com.aiexile.animetrack.data.FabLocation
+import com.aiexile.animetrack.data.NavigationLabelMode
+import com.aiexile.animetrack.data.NavigationStyle
 import com.aiexile.animetrack.data.SettingsRepository
 import com.aiexile.animetrack.model.ThemeMode
+import com.aiexile.animetrack.ui.components.GlassEffectPreviewContent
 import com.aiexile.animetrack.ui.navigation.Routes
+import com.aiexile.animetrack.ui.theme.LocalChromeStyle
 import com.aiexile.animetrack.ui.theme.ThemePreset
+import com.aiexile.animetrack.ui.theme.availableThemePresets
 import com.aiexile.animetrack.ui.theme.isAppDarkTheme
 import com.aiexile.animetrack.ui.components.BottomNavigationBar
 import com.aiexile.animetrack.ui.components.isCompactWidth
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyGridState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,12 +126,22 @@ fun SettingsScreen(
     var tmdbApiKeyInput by remember { mutableStateOf("") }
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var tileEditMode by remember { mutableStateOf(false) }
     val listState = if (searchActive) rememberLazyListState() else settingsListState
+
+    // 进入编辑态时回到顶部，保证磁贴区完整可见（编辑时页面不可滚动）
+    LaunchedEffect(tileEditMode) {
+        if (tileEditMode) listState.animateScrollToItem(0)
+    }
 
     // 返回键先收起设置搜索，而不是直接退出主界面
     BackHandler(enabled = searchActive) {
         searchActive = false
         searchQuery = ""
+    }
+    // 编辑布局时，返回键先退出编辑态
+    BackHandler(enabled = tileEditMode && !searchActive) {
+        tileEditMode = false
     }
 
     // 反馈新回复红点：登录态、SSE 监听与查询都在 ViewModel 里，页面恢复时刷新一次
@@ -112,10 +160,24 @@ fun SettingsScreen(
         repository.updateNotificationEnabled
             .collectAsStateWithLifecycle(repository.cachedUpdateNotificationEnabled()).value
     } ?: false
-    val updateNotificationHour by settingsRepository?.updateNotificationHour?.collectAsStateWithLifecycle(initialValue = 9)
-        ?: remember { mutableStateOf(9) }
-    val updateNotificationMinute by settingsRepository?.updateNotificationMinute?.collectAsStateWithLifecycle(initialValue = 0)
-        ?: remember { mutableStateOf(0) }
+
+    // 账号磁贴头像：优先 AnimeTrack 账号，其次 Bilibili / Bangumi
+    val userAvatar by settingsViewModel.userAvatar.collectAsStateWithLifecycle()
+    val bangumiAvatar by settingsViewModel.bangumiAvatar.collectAsStateWithLifecycle()
+    val bilibiliAvatar by settingsViewModel.bilibiliAvatar.collectAsStateWithLifecycle()
+
+    val fabLocation = settingsRepository?.let { repository ->
+        repository.fabLocation
+            .collectAsStateWithLifecycle(FabLocation.NAV_BAR).value
+    } ?: FabLocation.NAV_BAR
+    val recentSettingIds = settingsRepository?.let { repository ->
+        repository.recentSettings
+            .collectAsStateWithLifecycle(repository.cachedRecentSettings()).value
+    } ?: emptyList()
+    val persistedTileOrder = settingsRepository?.let { repository ->
+        repository.settingsTileOrder
+            .collectAsStateWithLifecycle(repository.cachedSettingsTileOrder()).value
+    } ?: SettingsTileId.defaultOrder.map { it.id }
 
     if (showTmdbApiKeyDialog) {
         AlertDialog(
@@ -164,18 +226,13 @@ fun SettingsScreen(
     }
 
     AppScaffold(
-        title = stringResource(R.string.settings_title),
-        onBack = closeSearch,
-        titleContent = if (searchActive) {
-            {
-                SettingsSearchBar(
-                    query = searchQuery,
-                    onQueryChange = { searchQuery = it }
-                )
-            }
+        title = if (searchActive) {
+            stringResource(R.string.common_search)
         } else {
-            null
+            stringResource(R.string.settings_title)
         },
+        onBack = closeSearch,
+        titleContent = null,
         actions = {
             if (!searchActive) {
                 IconButton(onClick = onOpenAnnouncements) {
@@ -185,11 +242,14 @@ fun SettingsScreen(
                         tint = MaterialTheme.colorScheme.onBackground
                     )
                 }
-                IconButton(onClick = { searchActive = true }) {
+                IconButton(onClick = { tileEditMode = !tileEditMode }) {
                     Icon(
-                        painter = rememberAppIconPainter(AppIcon.SEARCH),
-                        contentDescription = stringResource(R.string.common_search),
-                        tint = MaterialTheme.colorScheme.onBackground
+                        painter = rememberAppIconPainter(if (tileEditMode) AppIcon.CHECK else AppIcon.EDIT),
+                        contentDescription = stringResource(
+                            if (tileEditMode) R.string.settings_edit_done else R.string.settings_edit_layout
+                        ),
+                        tint = if (tileEditMode) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onBackground
                     )
                 }
             }
@@ -212,8 +272,26 @@ fun SettingsScreen(
         val userTokenExpired by settingsViewModel.userTokenExpired.collectAsStateWithLifecycle()
         val anyTokenExpired = bilibiliTokenExpired || bangumiTokenExpired || userTokenExpired
 
+        // AnimeTrack 头像可能是站内相对路径，登录态才展示，避免退出后残留
+        val resolvedUserAvatar = userAvatar?.let {
+            if (it.startsWith("http")) it else "https://www.aiexile.top$it"
+        }
+        val accountAvatar = remember(
+            resolvedUserAvatar,
+            bilibiliAvatar,
+            bangumiAvatar,
+            userLoggedIn,
+            bilibiliLoggedIn,
+            bangumiLoggedIn
+        ) {
+            listOf(
+                resolvedUserAvatar.takeIf { userLoggedIn },
+                bilibiliAvatar.takeIf { bilibiliLoggedIn },
+                bangumiAvatar.takeIf { bangumiLoggedIn }
+            ).firstOrNull { !it.isNullOrBlank() }
+        }
+
         // ---- 各设置项的标题 / 副标题 ----
-        val loginTitle = stringResource(R.string.settings_login)
         val animetrackConnectedText = stringResource(R.string.settings_animetrack_connected)
         val bilibiliConnectedText = stringResource(R.string.settings_bilibili_connected)
         val bangumiConnectedText = stringResource(R.string.settings_bangumi_connected)
@@ -239,42 +317,90 @@ fun SettingsScreen(
             ThemeMode.DARK -> stringResource(R.string.settings_theme_dark)
             else -> stringResource(R.string.settings_theme_system)
         }
+
+        // ---- 磁贴需要的实时状态：界面材质、导航样式与标签模式 ----
+        val chromeStyle = LocalChromeStyle.current
+        val navigationStyle = settingsRepository?.let { repository ->
+            repository.navigationStyle
+                .collectAsStateWithLifecycle(NavigationStyle.CAPSULE).value
+        } ?: NavigationStyle.CAPSULE
+        val navigationLabelMode = settingsRepository?.let { repository ->
+            repository.navigationLabelMode
+                .collectAsStateWithLifecycle(repository.cachedNavigationLabelMode()).value
+        } ?: NavigationLabelMode.ICON_AND_TEXT
+
+        // ---- 快捷入口：最近使用 + 状态推荐 ----
+        val quickDestinations = remember(
+            recentSettingIds,
+            userLoggedIn,
+            updateNotificationVisible,
+            updateNotificationEnabled
+        ) {
+            buildQuickDestinations(
+                recentIds = recentSettingIds,
+                userLoggedIn = userLoggedIn,
+                updateNotificationVisible = updateNotificationVisible,
+                updateNotificationEnabled = updateNotificationEnabled
+            )
+        }
+        val recentDestinations = remember(recentSettingIds, updateNotificationVisible) {
+            recentSettingIds
+                .mapNotNull { QuickSettingDestination.fromId(it) }
+                .filter { it != QuickSettingDestination.NOTIFICATIONS || updateNotificationVisible }
+                .distinct()
+                .take(4)
+        }
+
+        val recordQuickSetting: (QuickSettingDestination) -> Unit = { destination ->
+            settingsViewModel.recordRecentSetting(destination.id)
+        }
+        val openQuickSetting: (QuickSettingDestination) -> Unit = { destination ->
+            recordQuickSetting(destination)
+            when (destination) {
+                QuickSettingDestination.LOGIN -> onNavigateLogin()
+                QuickSettingDestination.APPEARANCE -> onNavigateAppearance()
+                QuickSettingDestination.NAVIGATION -> onNavigateCustomize()
+                QuickSettingDestination.FEATURES -> onNavigateFeatures()
+                QuickSettingDestination.DATA -> onNavigateDataManage()
+                QuickSettingDestination.PLAYBACK -> onNavigatePlayback()
+                QuickSettingDestination.FONT -> onNavigateFontSettings()
+                QuickSettingDestination.PROXY -> onNavigateBangumiProxy()
+                QuickSettingDestination.WIDGETS -> onNavigateWidgetGuide()
+                QuickSettingDestination.NOTIFICATIONS -> onNavigateUpdateNotification()
+                QuickSettingDestination.FEEDBACK -> onNavigateFeedback()
+                QuickSettingDestination.ABOUT -> onNavigateAbout()
+                QuickSettingDestination.TMDB -> {
+                    tmdbApiKeyInput = tmdbApiKey ?: ""
+                    showTmdbApiKeyDialog = true
+                }
+            }
+        }
+
+        // ---- Bento 磁贴顺序：拖动结束后持久化 ----
+        val initialTileOrder = remember { normalizedTileOrder(persistedTileOrder) }
+        val tileOrder = remember {
+            mutableStateListOf<SettingsTileId>().apply { addAll(initialTileOrder) }
+        }
+
         val themeSubtitleFormat = stringResource(R.string.settings_theme_subtitle_format)
         val appearanceTitle = stringResource(R.string.settings_appearance)
         val appearanceSubtitle = currentPreset?.let { themeSubtitleFormat.format(it.displayName, modeLabel) }
             ?: stringResource(R.string.settings_appearance_default_subtitle)
 
         val fontTitle = stringResource(R.string.settings_font)
-        val fontSubtitle = stringResource(R.string.settings_font_subtitle)
 
         val playbackTitle = stringResource(R.string.settings_playback)
         val playbackSubtitle = stringResource(R.string.settings_playback_subtitle)
         val customizeNavTitle = stringResource(R.string.settings_customize_nav)
         val featuresTitle = stringResource(R.string.settings_features)
+        val featuresSubtitle = stringResource(R.string.settings_features_subtitle)
         val proxyTitle = stringResource(R.string.settings_proxy)
-        val proxySubtitle = stringResource(R.string.settings_proxy_subtitle)
         val dataManageTitle = stringResource(R.string.settings_data_manage)
         val dataManageSubtitle = stringResource(R.string.settings_data_manage_subtitle)
 
         val updateNotificationTitle = stringResource(R.string.settings_update_notification)
-        val updateNotificationSummaryFormat = stringResource(R.string.settings_update_notification_summary)
-        val updateNotificationSubtitle = if (updateNotificationEnabled) {
-            String.format(updateNotificationSummaryFormat, updateNotificationHour, updateNotificationMinute)
-        } else {
-            stringResource(R.string.settings_update_notification_disabled)
-        }
-
-        val tmdbTitle = stringResource(R.string.settings_tmdb_api_key)
-        val tmdbSubtitle = tmdbApiKey?.let { key ->
-            if (key.length > 8) {
-                key.take(4) + "****" + key.takeLast(4)
-            } else if (key.isNotBlank()) {
-                "****"
-            } else null
-        } ?: stringResource(R.string.common_not_set)
 
         val widgetGuideTitle = stringResource(R.string.settings_widgets)
-        val widgetGuideSubtitle = stringResource(R.string.settings_widgets_subtitle)
 
         val aboutTitle = stringResource(R.string.settings_about)
 
@@ -315,6 +441,12 @@ fun SettingsScreen(
         val onSearchResultClick: (SearchableSetting) -> Unit = { item ->
             searchActive = false
             searchQuery = ""
+            val destination = if (item.route == SETTINGS_MAIN_ROUTE && item.key == "tmdb") {
+                QuickSettingDestination.TMDB
+            } else {
+                quickDestinationForRoute(item.route)
+            }
+            destination?.let(recordQuickSetting)
             // 先登记定位请求再导航，确保目标页面进入组合时能立即消费；
             // 页面级条目（key = null）没有可定位的具体选项，不登记，避免请求滞留
             if (item.route != SETTINGS_MAIN_ROUTE && item.key != null) {
@@ -357,6 +489,8 @@ fun SettingsScreen(
                     .widthIn(max = 720.dp)
                     .padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
+                // 编辑布局时锁住页面滚动，避免拖拽卡片时整页跟着滑动
+                userScrollEnabled = !tileEditMode,
                 // 玻璃档由内容层垫出顶栏/底栏空间；原有 16/100dp 内边距叠加其上
                 contentPadding = PaddingValues(
                     top = 16.dp + chrome.content.calculateTopPadding(),
@@ -364,145 +498,173 @@ fun SettingsScreen(
                 )
             ) {
                 if (searchActive) {
-                    // ---- 搜索模式：展示具体设置项结果（空查询不显示推荐列表） ----
-                    if (searchQuery.isNotBlank()) {
-                        if (searchResults.isEmpty()) {
-                            item(key = "search_empty") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 48.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.settings_search_no_result),
-                                        fontSize = 14.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        } else {
-                            items(
-                                count = searchResults.size,
-                                key = { i -> searchResults[i].route + ":" + (searchResults[i].key ?: "") }
-                            ) { i ->
-                                val item = searchResults[i]
-                                SearchSettingResultItem(
-                                    item = item,
-                                    onClick = { onSearchResultClick(item) }
+                    // ---- 搜索模式：独立搜索页（搜索框在内容区，不再借用顶栏） ----
+                    item(key = "search_field") {
+                        SettingsSearchBar(
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            autoFocus = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (searchQuery.isBlank()) {
+                        item(key = "search_landing") {
+                            Column {
+                                Text(
+                                    text = stringResource(
+                                        if (recentDestinations.isNotEmpty()) {
+                                            R.string.settings_recent_used
+                                        } else {
+                                            R.string.settings_recommended
+                                        }
+                                    ),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                QuickDestinationChips(
+                                    destinations = if (recentDestinations.isNotEmpty()) {
+                                        recentDestinations
+                                    } else {
+                                        quickDestinations
+                                    },
+                                    onDestinationClick = { destination ->
+                                        searchActive = false
+                                        searchQuery = ""
+                                        openQuickSetting(destination)
+                                    }
                                 )
                             }
                         }
-                    }
-                } else {
-                    // ---- 浏览模式：设置入口列表 ----
-                    item(key = "login") {
-                        SettingCard(
-                            title = loginTitle,
-                            subtitle = loginSubtitle,
-                            icon = rememberAppIconPainter(AppIcon.IDENTITY_PLATFORM),
-                            onClick = onNavigateLogin
-                        )
-                    }
-                    item(key = "appearance") {
-                        SettingCard(
-                            title = appearanceTitle,
-                            subtitle = appearanceSubtitle,
-                            icon = rememberAppIconPainter(AppIcon.PALETTE),
-                            onClick = onNavigateAppearance
-                        )
-                    }
-                    item(key = "font") {
-                        SettingCard(
-                            title = fontTitle,
-                            subtitle = fontSubtitle,
-                            icon = rememberAppIconPainter(AppIcon.FONT_DOWNLOAD),
-                            onClick = onNavigateFontSettings
-                        )
-                    }
-                    item(key = "playback") {
-                        SettingCard(
-                            title = playbackTitle,
-                            subtitle = playbackSubtitle,
-                            icon = rememberAppIconPainter(AppIcon.PLAY_CIRCLE),
-                            onClick = onNavigatePlayback
-                        )
-                    }
-                    item(key = "customize_nav") {
-                        SettingCard(
-                            title = customizeNavTitle,
-                            icon = rememberAppIconPainter(AppIcon.BOTTOM_NAVIGATION),
-                            onClick = onNavigateCustomize
-                        )
-                    }
-                    item(key = "features") {
-                        SettingCard(
-                            title = featuresTitle,
-                            icon = rememberAppIconPainter(AppIcon.TUNE),
-                            onClick = onNavigateFeatures
-                        )
-                    }
-                    item(key = "widget_guide") {
-                        SettingCard(
-                            title = widgetGuideTitle,
-                            subtitle = widgetGuideSubtitle,
-                            icon = rememberAppIconPainter(AppIcon.DEVICES),
-                            onClick = onNavigateWidgetGuide
-                        )
-                    }
-                    item(key = "proxy") {
-                        SettingCard(
-                            title = proxyTitle,
-                            subtitle = proxySubtitle,
-                            icon = rememberAppIconPainter(AppIcon.CLOUD),
-                            onClick = onNavigateBangumiProxy
-                        )
-                    }
-                    item(key = "data_manage") {
-                        SettingCard(
-                            title = dataManageTitle,
-                            subtitle = dataManageSubtitle,
-                            icon = rememberAppIconPainter(AppIcon.STORAGE),
-                            onClick = onNavigateDataManage
-                        )
-                    }
-                    // 更新通知入口（受开发者开关控制）
-                    if (updateNotificationVisible) {
-                        item(key = "update_notification") {
-                            SettingCard(
-                                title = updateNotificationTitle,
-                                subtitle = updateNotificationSubtitle,
-                                icon = rememberAppIconPainter(AppIcon.NOTIFICATIONS),
-                                onClick = onNavigateUpdateNotification
+                    } else if (searchResults.isEmpty()) {
+                        item(key = "search_empty") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 48.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_search_no_result),
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        items(
+                            count = searchResults.size,
+                            key = { i -> searchResults[i].route + ":" + (searchResults[i].key ?: "") }
+                        ) { i ->
+                            val item = searchResults[i]
+                            SearchSettingResultItem(
+                                item = item,
+                                onClick = { onSearchResultClick(item) }
                             )
                         }
                     }
-                    item(key = "tmdb_api_key") {
-                        SettingCard(
-                            title = tmdbTitle,
-                            subtitle = tmdbSubtitle,
-                            icon = rememberAppIconPainter(AppIcon.KEY),
-                            onClick = {
-                                tmdbApiKeyInput = tmdbApiKey ?: ""
-                                showTmdbApiKeyDialog = true
+                } else {
+                    // ---- 浏览模式：搜索入口 + 快捷 chip + Bento 控制台 ----
+                    // 编辑布局时收起非拖拽内容，聚焦磁贴本身
+                    if (!tileEditMode) {
+                        item(key = "settings_search_entry") {
+                            SettingsSearchEntry(onClick = { searchActive = true })
+                        }
+                        item(key = "settings_quick_chips") {
+                            QuickDestinationChips(
+                                destinations = quickDestinations,
+                                onDestinationClick = openQuickSetting
+                            )
+                        }
+                        item(key = "account_sync") {
+                            AccountStatusTile(
+                                title = stringResource(R.string.settings_section_account_sync),
+                                subtitle = loginSubtitle,
+                                avatarUrl = accountAvatar,
+                                showAttention = anyTokenExpired,
+                                onClick = { openQuickSetting(QuickSettingDestination.LOGIN) }
+                            )
+                        }
+                    }
+                    item(key = "bento_tiles") {
+                        BentoReorderableGrid(
+                            tiles = tileOrder,
+                            editMode = tileEditMode,
+                            appearanceTitle = appearanceTitle,
+                            appearanceSubtitle = appearanceSubtitle,
+                            chromeStyle = chromeStyle,
+                            currentPreset = currentPreset,
+                            navigationStyle = navigationStyle,
+                            navigationLabelMode = navigationLabelMode,
+                            fabLocation = fabLocation,
+                            navigationTitle = customizeNavTitle,
+                            navigationSubtitle = navigationStyle.displayName + " · " +
+                                stringResource(chromeStyle.labelRes),
+                            featuresTitle = featuresTitle,
+                            featuresSubtitle = featuresSubtitle,
+                            dataTitle = dataManageTitle,
+                            dataSubtitle = dataManageSubtitle,
+                            playbackTitle = playbackTitle,
+                            playbackSubtitle = playbackSubtitle,
+                            onNavigate = openQuickSetting,
+                            onMove = { from, to ->
+                                val moved = tileOrder.removeAt(from)
+                                tileOrder.add(to, moved)
+                            },
+                            onDragStopped = {
+                                settingsViewModel.saveSettingsTileOrder(tileOrder.map { it.id })
                             }
                         )
                     }
-                    item(key = "feedback") {
-                        SettingCard(
-                            title = stringResource(R.string.settings_feedback),
-                            subtitle = stringResource(R.string.settings_feedback_subtitle),
-                            icon = rememberAppIconPainter(AppIcon.FEEDBACK),
-                            showBadge = feedbackUnread,
-                            onClick = onNavigateFeedback
-                        )
-                    }
-                    item(key = "about") {
-                        SettingCard(
-                            title = aboutTitle,
-                            icon = rememberAppIconPainter(AppIcon.INFO),
-                            onClick = onNavigateAbout
-                        )
+                    if (!tileEditMode) {
+                        item(key = "more_settings") {
+                            MoreSettingsCard(
+                                title = stringResource(R.string.common_more),
+                                items = listOfNotNull(
+                                    MoreSettingsEntry(
+                                        title = fontTitle,
+                                        icon = AppIcon.FONT_DOWNLOAD,
+                                        onClick = { openQuickSetting(QuickSettingDestination.FONT) }
+                                    ),
+                                    MoreSettingsEntry(
+                                        title = widgetGuideTitle,
+                                        icon = AppIcon.DEVICES,
+                                        onClick = { openQuickSetting(QuickSettingDestination.WIDGETS) }
+                                    ),
+                                    MoreSettingsEntry(
+                                        title = stringResource(R.string.settings_tmdb_short),
+                                        icon = AppIcon.KEY,
+                                        onClick = { openQuickSetting(QuickSettingDestination.TMDB) }
+                                    ),
+                                    MoreSettingsEntry(
+                                        title = proxyTitle,
+                                        icon = AppIcon.CLOUD,
+                                        onClick = { openQuickSetting(QuickSettingDestination.PROXY) }
+                                    ),
+                                    if (updateNotificationVisible) {
+                                        MoreSettingsEntry(
+                                            title = updateNotificationTitle,
+                                            icon = AppIcon.NOTIFICATIONS,
+                                            onClick = { openQuickSetting(QuickSettingDestination.NOTIFICATIONS) }
+                                        )
+                                    } else {
+                                        null
+                                    },
+                                    MoreSettingsEntry(
+                                        title = stringResource(R.string.settings_feedback),
+                                        icon = AppIcon.FEEDBACK,
+                                        showBadge = feedbackUnread,
+                                        onClick = { openQuickSetting(QuickSettingDestination.FEEDBACK) }
+                                    ),
+                                    MoreSettingsEntry(
+                                        title = aboutTitle,
+                                        icon = AppIcon.INFO,
+                                        onClick = { openQuickSetting(QuickSettingDestination.ABOUT) }
+                                    )
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -510,68 +672,175 @@ fun SettingsScreen(
     }
 }
 
+/** 浏览模式的搜索入口：点击进入顶部搜索态，避免搜索只藏在顶栏图标里。 */
 @Composable
-private fun SettingCard(
-    title: String,
-    icon: androidx.compose.ui.graphics.painter.Painter,
-    subtitle: String? = null,
-    showBadge: Boolean = false,
-    onClick: () -> Unit
-) {
-    Box(
+private fun SettingsSearchEntry(onClick: () -> Unit) {
+    val shape = SquircleShape(14.dp)
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .shadow(
-                elevation = 2.dp,
-                shape = SquircleShape(16.dp),
-                spotColor = MaterialTheme.colorScheme.outlineVariant
-            )
-            .clip(SquircleShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable { onClick() }
+            .height(48.dp)
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
                 .fillMaxHeight()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                painter = icon,
+                painter = rememberAppIconPainter(AppIcon.SEARCH),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = stringResource(R.string.settings_search_hint),
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/** 快捷 chip：最近使用的设置在前，空位由状态推荐补齐。 */
+@Composable
+private fun QuickDestinationChips(
+    destinations: List<QuickSettingDestination>,
+    onDestinationClick: (QuickSettingDestination) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        destinations.forEach { destination ->
+            QuickChip(
+                icon = destination.icon,
+                label = stringResource(destination.titleRes),
+                onClick = { onDestinationClick(destination) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickChip(
+    icon: AppIcon,
+    label: String,
+    onClick: () -> Unit
+) {
+    val shape = SquircleShape(12.dp)
+    Surface(
+        modifier = Modifier
+            .height(36.dp)
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                painter = rememberAppIconPainter(icon),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(16.dp)
             )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+        }
+    }
+}
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 16.dp)
-            ) {
+/** 账号状态条：比磁贴更轻，承担「谁已连接 / 是否需要重新登录」的仪表盘信息。 */
+@Composable
+private fun AccountStatusTile(
+    title: String,
+    subtitle: String,
+    avatarUrl: String?,
+    showAttention: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = SquircleShape(18.dp)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!avatarUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current)
+                        .data(avatarUrl)
+                        .bitmapConfig(Bitmap.Config.HARDWARE)
+                        .build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = rememberAppIconPainter(AppIcon.IDENTITY_PLATFORM),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontSize = 16.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                subtitle?.let {
-                    Text(
-                        text = it,
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
-                }
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
             }
-
-            if (showBadge) {
-                // 新消息红点：紧贴右侧箭头
+            if (showAttention) {
                 Box(
                     modifier = Modifier
                         .padding(end = 6.dp)
@@ -580,27 +849,1526 @@ private fun SettingCard(
                         .background(MaterialTheme.colorScheme.error)
                 )
             }
-
             Icon(
                 painter = rememberAppIconPainter(AppIcon.KEYBOARD_ARROW_RIGHT),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemePresetDots(currentPreset: ThemePreset?, maxCount: Int = 7) {
+    val presets = availableThemePresets
+    val visibleCount = maxCount.coerceAtLeast(2)
+    // 保证当前主题一定在可见范围内：莫奈等排在末尾的预设不会被裁掉
+    val visiblePresets = if (
+        currentPreset != null &&
+        currentPreset in presets &&
+        currentPreset !in presets.take(visibleCount)
+    ) {
+        presets.take(visibleCount - 1) + currentPreset
+    } else {
+        presets.take(visibleCount)
+    }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        visiblePresets.forEach { preset ->
+            val selected = preset == currentPreset
+            val color = preset.seedColor ?: MaterialTheme.colorScheme.primary
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                        .padding(3.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                )
+            }
+        }
+    }
+}
+
+/** 外观预览的示例场景：中性底色 + 少量主题色，避免预览卡片五颜六色。 */
+@Composable
+private fun NeutralGlassBackdrop() {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(colors.surfaceContainerHigh, colors.surfaceContainerLow)
+                )
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    modifier = Modifier
+                        .width(30.dp)
+                        .height(42.dp)
+                        .clip(SquircleShape(7.dp))
+                        .background(colors.primary.copy(alpha = 0.18f))
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.92f)
+                            .height(7.dp)
+                            .clip(CircleShape)
+                            .background(colors.onSurface.copy(alpha = 0.55f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.58f)
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(colors.onSurface.copy(alpha = 0.25f))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.74f)
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(colors.onSurface.copy(alpha = 0.18f))
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(24.dp)
+                        .clip(SquircleShape(7.dp))
+                        .background(colors.tertiary.copy(alpha = 0.10f))
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(24.dp)
+                        .clip(SquircleShape(7.dp))
+                        .background(colors.surfaceContainerHighest)
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                repeat(3) {
+                    Box(
+                        modifier = Modifier
+                            .width(24.dp)
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(colors.onSurface.copy(alpha = 0.18f))
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 通用 Bento 磁贴：标题 + 当前值副标题 + 可点整块。 */
+@Composable
+private fun SettingsTile(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    dragHandleModifier: Modifier? = null,
+    clickEnabled: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = SquircleShape(20.dp)
+    Surface(
+        modifier = modifier
+            .clip(shape)
+            .then(if (clickEnabled) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (dragHandleModifier != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .then(dragHandleModifier),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = rememberAppIconPainter(AppIcon.DRAG_HANDLE),
+                            contentDescription = stringResource(R.string.settings_drag_hint),
+                            tint = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                } else {
+                    Icon(
+                        painter = rememberAppIconPainter(AppIcon.KEYBOARD_ARROW_RIGHT),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp)
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun AppearanceTile(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    dragHandleModifier: Modifier? = null,
+    clickEnabled: Boolean = true
+) {
+    SettingsTile(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        modifier = modifier.height(150.dp),
+        dragHandleModifier = dragHandleModifier,
+        clickEnabled = clickEnabled
+    ) {
+        Spacer(modifier = Modifier.weight(1f))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Aa",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ThemeColorBar(MaterialTheme.colorScheme.primary, 1f)
+                ThemeColorBar(MaterialTheme.colorScheme.tertiary, 0.66f)
+                ThemeColorBar(MaterialTheme.colorScheme.secondary, 0.42f)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeColorBar(color: Color, fraction: Float) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth(fraction)
+            .height(5.dp)
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.5f))
+    )
+}
+
+/** 大卡外壳：左文右图，外观大卡与其他大卡共用同一套骨架。 */
+@Composable
+private fun BigSettingsTile(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    editMode: Boolean,
+    promoteHighlight: Boolean,
+    modifier: Modifier = Modifier,
+    clickEnabled: Boolean = true,
+    meta: (@Composable () -> Unit)? = null,
+    preview: @Composable () -> Unit
+) {
+    val shape = SquircleShape(24.dp)
+    val colors = MaterialTheme.colorScheme
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val popScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.9f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "bigCardPop"
+    )
+    val highlightScale by animateFloatAsState(
+        targetValue = if (promoteHighlight) 1.015f else 1f,
+        label = "promoteScale"
+    )
+    Surface(
+        modifier = modifier
+            .graphicsLayer {
+                val scale = popScale * highlightScale
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .border(
+                width = 2.dp,
+                color = if (promoteHighlight) colors.primary else Color.Transparent,
+                shape = shape
+            )
+            .then(if (clickEnabled) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = shape,
+        color = colors.surfaceContainerLow
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = title,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (promoteHighlight) {
+                        Text(
+                            text = stringResource(R.string.settings_drop_to_promote),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.primary,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .padding(start = 6.dp)
+                                .clip(CircleShape)
+                                .background(colors.primaryContainer)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    } else if (!editMode) {
+                        Icon(
+                            painter = rememberAppIconPainter(AppIcon.KEYBOARD_ARROW_RIGHT),
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                if (meta != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    meta()
+                }
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Box(
+                modifier = Modifier
+                    .width(132.dp)
+                    .fillMaxHeight()
+                    .clip(SquircleShape(16.dp))
+                    .background(colors.surfaceContainerHigh)
+            ) {
+                preview()
+            }
+        }
+    }
+}
+
+@Composable
+private fun BigAppearanceTile(
+    title: String,
+    subtitle: String,
+    chromeStyle: ChromeStyle,
+    currentPreset: ThemePreset?,
+    onClick: () -> Unit,
+    editMode: Boolean,
+    promoteHighlight: Boolean,
+    modifier: Modifier = Modifier,
+    clickEnabled: Boolean = true
+) {
+    BigSettingsTile(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        editMode = editMode,
+        promoteHighlight = promoteHighlight,
+        modifier = modifier,
+        clickEnabled = clickEnabled,
+        meta = { ThemePresetDots(currentPreset = currentPreset) }
+    ) {
+        GlassEffectPreviewContent(
+            style = chromeStyle,
+            modifier = Modifier.fillMaxSize(),
+            backdropContent = { NeutralGlassBackdrop() }
+        )
+    }
+}
+
+@Composable
+private fun BigNavigationTile(
+    title: String,
+    subtitle: String,
+    navigationStyle: NavigationStyle,
+    labelMode: NavigationLabelMode,
+    fabLocation: FabLocation,
+    onClick: () -> Unit,
+    editMode: Boolean,
+    promoteHighlight: Boolean,
+    modifier: Modifier = Modifier,
+    clickEnabled: Boolean = true
+) {
+    val labelModeText = stringResource(
+        when (labelMode) {
+            NavigationLabelMode.ICON_ONLY -> R.string.nav_custom_label_icon_only
+            NavigationLabelMode.ICON_AND_TEXT -> R.string.nav_custom_label_icon_text
+            NavigationLabelMode.TEXT_ONLY -> R.string.nav_custom_label_text_only
+        }
+    )
+    BigSettingsTile(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        editMode = editMode,
+        promoteHighlight = promoteHighlight,
+        modifier = modifier,
+        clickEnabled = clickEnabled,
+        meta = {
+            Text(
+                text = "${navigationStyle.displayName} · $labelModeText",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            MiniNavBarPreview(
+                style = navigationStyle,
+                labelMode = labelMode,
+                fabLocation = fabLocation,
+                modifier = Modifier.fillMaxWidth(),
+                showContent = true
+            )
+        }
+    }
+}
+
+@Composable
+private fun BigFeatureTile(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    editMode: Boolean,
+    promoteHighlight: Boolean,
+    modifier: Modifier = Modifier,
+    clickEnabled: Boolean = true
+) {
+    BigSettingsTile(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        editMode = editMode,
+        promoteHighlight = promoteHighlight,
+        modifier = modifier,
+        clickEnabled = clickEnabled,
+        meta = {
+            Text(
+                text = stringResource(R.string.settings_big_features_meta),
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MiniCoverCard(accent = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                MiniCoverCard(accent = MaterialTheme.colorScheme.tertiary, modifier = Modifier.weight(1f))
+            }
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MiniCoverCard(accent = MaterialTheme.colorScheme.secondary, modifier = Modifier.weight(1f))
+                MiniCoverCard(accent = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BigDataTile(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    editMode: Boolean,
+    promoteHighlight: Boolean,
+    modifier: Modifier = Modifier,
+    clickEnabled: Boolean = true
+) {
+    BigSettingsTile(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        editMode = editMode,
+        promoteHighlight = promoteHighlight,
+        modifier = modifier,
+        clickEnabled = clickEnabled,
+        meta = {
+            Text(
+                text = stringResource(R.string.settings_big_data_meta),
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
+        ) {
+            MiniDataRow(icon = AppIcon.FILE_INPUT, fraction = 0.82f)
+            MiniDataRow(icon = AppIcon.FILE_DOWNLOAD, fraction = 0.64f)
+            MiniDataRow(icon = AppIcon.CLOUD, fraction = 0.74f)
+        }
+    }
+}
+
+@Composable
+private fun BigPlaybackTile(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    editMode: Boolean,
+    promoteHighlight: Boolean,
+    modifier: Modifier = Modifier,
+    clickEnabled: Boolean = true
+) {
+    BigSettingsTile(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        editMode = editMode,
+        promoteHighlight = promoteHighlight,
+        modifier = modifier,
+        clickEnabled = clickEnabled,
+        meta = {
+            Text(
+                text = stringResource(R.string.settings_big_playback_meta),
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(74.dp)
+                    .clip(SquircleShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = rememberAppIconPainter(AppIcon.PLAY_ARROW),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                PlaybackBar(
+                    fraction = 0.55f,
+                    alpha = 0.55f,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                PlaybackBar(fraction = 0.9f, alpha = 0.28f)
+                PlaybackBar(fraction = 0.55f, alpha = 0.16f)
+            }
+        }
+    }
+}
+
+/** 功能大卡里的迷你卡片：示意首页卡片网格。 */
+@Composable
+private fun MiniCoverCard(
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(SquircleShape(8.dp))
+            .background(accent.copy(alpha = 0.16f))
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(10.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f))
+        )
+    }
+}
+
+/** 数据大卡里的迷你操作行：图标 + 进度条。 */
+@Composable
+private fun MiniDataRow(
+    icon: AppIcon,
+    fraction: Float
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = rememberAppIconPainter(icon),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction)
+                .height(5.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
+        )
+    }
+}
+
+@Composable
+private fun PlaybackBar(
+    fraction: Float,
+    alpha: Float,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth(fraction)
+            .height(4.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = alpha))
+    )
+}
+
+@Composable
+private fun NavigationTile(
+    title: String,
+    subtitle: String,
+    navigationStyle: NavigationStyle,
+    labelMode: NavigationLabelMode,
+    fabLocation: FabLocation,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    dragHandleModifier: Modifier? = null,
+    clickEnabled: Boolean = true
+) {
+    SettingsTile(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        modifier = modifier.height(150.dp),
+        dragHandleModifier = dragHandleModifier,
+        clickEnabled = clickEnabled
+    ) {
+        Spacer(modifier = Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            MiniNavBarPreview(
+                style = navigationStyle,
+                labelMode = labelMode,
+                fabLocation = fabLocation,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeatureTile(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    dragHandleModifier: Modifier? = null,
+    clickEnabled: Boolean = true
+) {
+    SettingsTile(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        modifier = modifier.height(150.dp),
+        dragHandleModifier = dragHandleModifier,
+        clickEnabled = clickEnabled
+    ) {
+        Spacer(modifier = Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                listOf(AppIcon.SEARCH, AppIcon.CALENDAR_MONTH, AppIcon.BOOKMARKS, AppIcon.TUNE)
+                    .forEach { icon ->
+                        GlyphBadge(icon = icon, size = 24.dp, iconSize = 14.dp)
+                    }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DataTile(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    dragHandleModifier: Modifier? = null,
+    clickEnabled: Boolean = true
+) {
+    SettingsTile(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        modifier = modifier.height(150.dp),
+        dragHandleModifier = dragHandleModifier,
+        clickEnabled = clickEnabled
+    ) {
+        Spacer(modifier = Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                GlyphBadge(icon = AppIcon.FILE_INPUT, size = 30.dp, iconSize = 17.dp)
+                GlyphBadge(icon = AppIcon.FILE_DOWNLOAD, size = 30.dp, iconSize = 17.dp)
+                GlyphBadge(icon = AppIcon.CLOUD, size = 30.dp, iconSize = 17.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackTile(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    dragHandleModifier: Modifier? = null,
+    clickEnabled: Boolean = true
+) {
+    SettingsTile(
+        title = title,
+        subtitle = subtitle,
+        onClick = onClick,
+        modifier = modifier.height(150.dp),
+        dragHandleModifier = dragHandleModifier,
+        clickEnabled = clickEnabled
+    ) {
+        Spacer(modifier = Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = rememberAppIconPainter(AppIcon.PLAY_ARROW),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    PlaybackBar(fraction = 1f, alpha = 0.75f)
+                    PlaybackBar(fraction = 0.62f, alpha = 0.28f)
+                    PlaybackBar(fraction = 0.38f, alpha = 0.16f)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniNavBarPreview(
+    style: NavigationStyle,
+    labelMode: NavigationLabelMode,
+    fabLocation: FabLocation,
+    modifier: Modifier = Modifier,
+    showContent: Boolean = false
+) {
+    val icons = listOf(
+        AppIcon.HOME_FILLED,
+        AppIcon.CALENDAR_VIEW_DAY,
+        AppIcon.CALENDAR_CLOCK,
+        AppIcon.SETTINGS
+    )
+    val resolvedFab = fabLocation.resolveFor(style)
+    val navShape = if (style == NavigationStyle.CAPSULE) CircleShape else SquircleShape(10.dp)
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        // 迷你顶栏：承载 TOP_BAR 位置的加号，也让预览更像一台手机
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(18.dp)
+                .clip(SquircleShape(6.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f))
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .width(18.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            if (resolvedFab == FabLocation.TOP_BAR) {
+                MiniAddButton(size = 14.dp)
+            } else {
+                Icon(
+                    painter = rememberAppIconPainter(AppIcon.SEARCH),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.size(10.dp)
+                )
+            }
+        }
+
+        if (showContent) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(18.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                repeat(3) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(SquircleShape(4.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(34.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .then(
+                            when {
+                                resolvedFab == FabLocation.NAV_BAR -> Modifier.weight(1f)
+                                style == NavigationStyle.CAPSULE -> Modifier.fillMaxWidth(0.88f)
+                                else -> Modifier.fillMaxWidth()
+                            }
+                        )
+                        .height(34.dp)
+                        .clip(navShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = if (style == NavigationStyle.CAPSULE) 8.dp else 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    icons.forEachIndexed { index, icon ->
+                        MiniNavItemPreview(
+                            icon = icon,
+                            labelMode = labelMode,
+                            selected = index == 0
+                        )
+                    }
+                }
+                if (resolvedFab == FabLocation.NAV_BAR) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    MiniAddButton(size = 18.dp)
+                }
+            }
+            if (resolvedFab == FabLocation.BOTTOM_RIGHT) {
+                MiniAddButton(
+                    size = 18.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniAddButton(
+    size: Dp,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = rememberAppIconPainter(AppIcon.ADD),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(size * 0.62f)
+        )
+    }
+}
+
+@Composable
+private fun MiniNavItemPreview(
+    icon: AppIcon,
+    labelMode: NavigationLabelMode,
+    selected: Boolean
+) {
+    val tint = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (labelMode != NavigationLabelMode.TEXT_ONLY) {
+            Icon(
+                painter = rememberAppIconPainter(icon),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(13.dp)
+            )
+        }
+        if (labelMode != NavigationLabelMode.ICON_ONLY) {
+            if (labelMode == NavigationLabelMode.ICON_AND_TEXT) {
+                Spacer(modifier = Modifier.height(2.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .width(if (labelMode == NavigationLabelMode.TEXT_ONLY) 14.dp else 9.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+                    .background(tint.copy(alpha = if (selected) 0.9f else 0.5f))
+            )
+        }
+    }
+}
+
+@Composable
+private fun GlyphBadge(
+    icon: AppIcon,
+    modifier: Modifier = Modifier,
+    size: Dp = 30.dp,
+    iconSize: Dp = 17.dp
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = rememberAppIconPainter(icon),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+private enum class QuickSettingDestination(
+    val id: String,
+    @StringRes val titleRes: Int,
+    val icon: AppIcon
+) {
+    LOGIN("login", R.string.settings_section_account_sync, AppIcon.IDENTITY_PLATFORM),
+    APPEARANCE("appearance", R.string.settings_appearance, AppIcon.PALETTE),
+    NAVIGATION("navigation", R.string.settings_customize_nav, AppIcon.BOTTOM_NAVIGATION),
+    FEATURES("features", R.string.settings_features, AppIcon.TUNE),
+    DATA("data", R.string.settings_data_manage, AppIcon.STORAGE),
+    PLAYBACK("playback", R.string.settings_playback, AppIcon.PLAY_CIRCLE),
+    FONT("font", R.string.settings_font, AppIcon.FONT_DOWNLOAD),
+    PROXY("proxy", R.string.settings_proxy, AppIcon.CLOUD),
+    WIDGETS("widgets", R.string.settings_widgets, AppIcon.DEVICES),
+    NOTIFICATIONS("notifications", R.string.settings_update_notification, AppIcon.NOTIFICATIONS),
+    FEEDBACK("feedback", R.string.settings_feedback, AppIcon.FEEDBACK),
+    ABOUT("about", R.string.settings_about, AppIcon.INFO),
+    TMDB("tmdb", R.string.settings_tmdb_short, AppIcon.KEY);
+
+    companion object {
+        fun fromId(id: String): QuickSettingDestination? = entries.firstOrNull { it.id == id }
+    }
+}
+
+private fun quickDestinationForRoute(route: String): QuickSettingDestination? = when (route) {
+    Routes.LOGIN, Routes.BILIBILI_LOGIN -> QuickSettingDestination.LOGIN
+    Routes.APPEARANCE -> QuickSettingDestination.APPEARANCE
+    Routes.NAVIGATION_CUSTOMIZE -> QuickSettingDestination.NAVIGATION
+    Routes.FEATURES -> QuickSettingDestination.FEATURES
+    Routes.DATA_MANAGE, Routes.WEBDAV_SYNC -> QuickSettingDestination.DATA
+    Routes.PLAYER_SETTINGS, Routes.MEDIA_LIBRARY -> QuickSettingDestination.PLAYBACK
+    Routes.FONT_SETTINGS -> QuickSettingDestination.FONT
+    Routes.BANGUMI_PROXY -> QuickSettingDestination.PROXY
+    Routes.WIDGET_GUIDE -> QuickSettingDestination.WIDGETS
+    Routes.UPDATE_NOTIFICATION -> QuickSettingDestination.NOTIFICATIONS
+    Routes.FEEDBACK -> QuickSettingDestination.FEEDBACK
+    Routes.ABOUT, Routes.PRIVACY_POLICY -> QuickSettingDestination.ABOUT
+    else -> null
+}
+
+private fun buildQuickDestinations(
+    recentIds: List<String>,
+    userLoggedIn: Boolean,
+    updateNotificationVisible: Boolean,
+    updateNotificationEnabled: Boolean
+): List<QuickSettingDestination> {
+    fun QuickSettingDestination.isAvailable(): Boolean =
+        this != QuickSettingDestination.NOTIFICATIONS || updateNotificationVisible
+
+    val recents = recentIds
+        .mapNotNull { QuickSettingDestination.fromId(it) }
+        .filter { it.isAvailable() }
+        .distinct()
+
+    val recommended = buildList {
+        if (!userLoggedIn) add(QuickSettingDestination.LOGIN)
+        if (updateNotificationVisible && !updateNotificationEnabled) {
+            add(QuickSettingDestination.NOTIFICATIONS)
+        }
+        add(QuickSettingDestination.APPEARANCE)
+        add(QuickSettingDestination.NAVIGATION)
+        add(QuickSettingDestination.FEATURES)
+        add(QuickSettingDestination.DATA)
+        add(QuickSettingDestination.PLAYBACK)
+        add(QuickSettingDestination.FONT)
+    }.filter { it.isAvailable() }
+
+    return (recents.take(3) + recommended).distinct().take(4)
+}
+
+private enum class SettingsTileId(
+    val id: String,
+    val destination: QuickSettingDestination
+) {
+    APPEARANCE("appearance", QuickSettingDestination.APPEARANCE),
+    NAVIGATION("navigation", QuickSettingDestination.NAVIGATION),
+    FEATURES("features", QuickSettingDestination.FEATURES),
+    DATA("data", QuickSettingDestination.DATA),
+    PLAYBACK("playback", QuickSettingDestination.PLAYBACK);
+
+    companion object {
+        val defaultOrder = listOf(APPEARANCE, NAVIGATION, FEATURES, DATA, PLAYBACK)
+        fun fromId(id: String): SettingsTileId? = entries.firstOrNull { it.id == id }
+    }
+}
+
+private fun normalizedTileOrder(ids: List<String>): List<SettingsTileId> {
+    val parsed = ids.mapNotNull { SettingsTileId.fromId(it) }.distinct()
+    // 旧版本只有 4 个磁贴，外观大卡固定在外，迁移时补到首位
+    val withAppearance = if (SettingsTileId.APPEARANCE in parsed) {
+        parsed
+    } else {
+        listOf(SettingsTileId.APPEARANCE) + parsed
+    }
+    return withAppearance + SettingsTileId.defaultOrder.filter { it !in withAppearance }
+}
+
+/**
+ * Bento 磁贴区：首位为唯一大卡，其余为两列小卡。
+ * 编辑态下长按把手拖动，把任意磁贴移到首位即可换大卡。
+ */
+@Composable
+private fun BentoReorderableGrid(
+    tiles: List<SettingsTileId>,
+    editMode: Boolean,
+    appearanceTitle: String,
+    appearanceSubtitle: String,
+    chromeStyle: ChromeStyle,
+    currentPreset: ThemePreset?,
+    navigationStyle: NavigationStyle,
+    navigationLabelMode: NavigationLabelMode,
+    fabLocation: FabLocation,
+    navigationTitle: String,
+    navigationSubtitle: String,
+    featuresTitle: String,
+    featuresSubtitle: String,
+    dataTitle: String,
+    dataSubtitle: String,
+    playbackTitle: String,
+    playbackSubtitle: String,
+    onNavigate: (QuickSettingDestination) -> Unit,
+    onMove: (Int, Int) -> Unit,
+    onDragStopped: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val view = LocalView.current
+    val gridState = rememberLazyGridState()
+    // 拖到首位时不立即换位，避免跨度变化让卡片脱手；松手后再提升为大卡
+    var promoteCandidate by remember { mutableStateOf<SettingsTileId?>(null) }
+    val reorderableState = rememberReorderableLazyGridState(gridState) { from, to ->
+        if (to.index == 0 && from.index != 0) {
+            promoteCandidate = tiles.getOrNull(from.index)
+        } else {
+            promoteCandidate = null
+            onMove(from.index, to.index)
+        }
+    }
+    val bigHeight = 160.dp
+    Column(modifier = modifier.fillMaxWidth()) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            state = gridState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(484.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            userScrollEnabled = false
+        ) {
+            itemsIndexed(
+                items = tiles,
+                key = { _, tile -> tile.id },
+                span = { index, _ ->
+                    if (index == 0) GridItemSpan(maxLineSpan) else GridItemSpan(1)
+                }
+            ) { index, tileId ->
+                val isBig = index == 0
+                ReorderableItem(state = reorderableState, key = tileId.id) { isDragging ->
+                    val dragHandleModifier = if (editMode && !isBig) {
+                        Modifier.longPressDraggableHandle(
+                            onDragStarted = {
+                                promoteCandidate = null
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            },
+                            onDragStopped = {
+                                val candidate = promoteCandidate
+                                if (candidate != null) {
+                                    val fromIndex = tiles.indexOf(candidate)
+                                    if (fromIndex > 0) onMove(fromIndex, 0)
+                                }
+                                promoteCandidate = null
+                                onDragStopped()
+                            }
+                        )
+                    } else {
+                        null
+                    }
+                    val clickEnabled = !editMode
+                    // 悬停在大卡位时轻微放大，松手后再真正放大成整行大卡
+                    val dragScale by animateFloatAsState(
+                        targetValue = when {
+                            isDragging && promoteCandidate == tileId -> 1.06f
+                            isDragging -> 0.97f
+                            else -> 1f
+                        },
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "tileDragScale"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (isBig) Modifier.height(bigHeight) else Modifier)
+                            .graphicsLayer {
+                                scaleX = dragScale
+                                scaleY = dragScale
+                                alpha = if (isDragging) 0.9f else 1f
+                            }
+                    ) {
+                        when (tileId) {
+                            SettingsTileId.APPEARANCE -> if (isBig) {
+                                BigAppearanceTile(
+                                    title = appearanceTitle,
+                                    subtitle = appearanceSubtitle,
+                                    chromeStyle = chromeStyle,
+                                    currentPreset = currentPreset,
+                                    onClick = { onNavigate(QuickSettingDestination.APPEARANCE) },
+                                    editMode = editMode,
+                                    promoteHighlight = promoteCandidate != null,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    clickEnabled = clickEnabled
+                                )
+                            } else {
+                                AppearanceTile(
+                                    title = appearanceTitle,
+                                    subtitle = appearanceSubtitle,
+                                    onClick = { onNavigate(QuickSettingDestination.APPEARANCE) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    dragHandleModifier = dragHandleModifier,
+                                    clickEnabled = clickEnabled
+                                )
+                            }
+                            SettingsTileId.NAVIGATION -> if (isBig) {
+                                BigNavigationTile(
+                                    title = navigationTitle,
+                                    subtitle = navigationSubtitle,
+                                    navigationStyle = navigationStyle,
+                                    labelMode = navigationLabelMode,
+                                    fabLocation = fabLocation,
+                                    onClick = { onNavigate(QuickSettingDestination.NAVIGATION) },
+                                    editMode = editMode,
+                                    promoteHighlight = promoteCandidate != null,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    clickEnabled = clickEnabled
+                                )
+                            } else {
+                                NavigationTile(
+                                    title = navigationTitle,
+                                    subtitle = navigationSubtitle,
+                                    navigationStyle = navigationStyle,
+                                    labelMode = navigationLabelMode,
+                                    fabLocation = fabLocation,
+                                    onClick = { onNavigate(QuickSettingDestination.NAVIGATION) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    dragHandleModifier = dragHandleModifier,
+                                    clickEnabled = clickEnabled
+                                )
+                            }
+                            SettingsTileId.FEATURES -> if (isBig) {
+                                BigFeatureTile(
+                                    title = featuresTitle,
+                                    subtitle = featuresSubtitle,
+                                    onClick = { onNavigate(QuickSettingDestination.FEATURES) },
+                                    editMode = editMode,
+                                    promoteHighlight = promoteCandidate != null,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    clickEnabled = clickEnabled
+                                )
+                            } else {
+                                FeatureTile(
+                                    title = featuresTitle,
+                                    subtitle = featuresSubtitle,
+                                    onClick = { onNavigate(QuickSettingDestination.FEATURES) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    dragHandleModifier = dragHandleModifier,
+                                    clickEnabled = clickEnabled
+                                )
+                            }
+                            SettingsTileId.DATA -> if (isBig) {
+                                BigDataTile(
+                                    title = dataTitle,
+                                    subtitle = dataSubtitle,
+                                    onClick = { onNavigate(QuickSettingDestination.DATA) },
+                                    editMode = editMode,
+                                    promoteHighlight = promoteCandidate != null,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    clickEnabled = clickEnabled
+                                )
+                            } else {
+                                DataTile(
+                                    title = dataTitle,
+                                    subtitle = dataSubtitle,
+                                    onClick = { onNavigate(QuickSettingDestination.DATA) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    dragHandleModifier = dragHandleModifier,
+                                    clickEnabled = clickEnabled
+                                )
+                            }
+                            SettingsTileId.PLAYBACK -> if (isBig) {
+                                BigPlaybackTile(
+                                    title = playbackTitle,
+                                    subtitle = playbackSubtitle,
+                                    onClick = { onNavigate(QuickSettingDestination.PLAYBACK) },
+                                    editMode = editMode,
+                                    promoteHighlight = promoteCandidate != null,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    clickEnabled = clickEnabled
+                                )
+                            } else {
+                                PlaybackTile(
+                                    title = playbackTitle,
+                                    subtitle = playbackSubtitle,
+                                    onClick = { onNavigate(QuickSettingDestination.PLAYBACK) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    dragHandleModifier = dragHandleModifier,
+                                    clickEnabled = clickEnabled
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (editMode) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    painter = rememberAppIconPainter(AppIcon.DRAG_HANDLE),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(R.string.settings_drag_hint),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.outline
+                )
+            }
+        }
+    }
+}
+
+private data class MoreSettingsEntry(
+    val title: String,
+    val icon: AppIcon,
+    val showBadge: Boolean = false,
+    val onClick: () -> Unit
+)
+
+/** 低频设置的紧凑收口：一张卡内两列排布，不再是一行行同构卡片。 */
+@Composable
+private fun MoreSettingsCard(
+    title: String,
+    items: List<MoreSettingsEntry>,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = SquircleShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            items.chunked(2).forEachIndexed { rowIndex, rowItems ->
+                if (rowIndex > 0) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowItems.forEach { entry ->
+                        MoreSettingsItem(
+                            entry = entry,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (rowItems.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreSettingsItem(
+    entry: MoreSettingsEntry,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(SquircleShape(12.dp))
+            .clickable(onClick = entry.onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            painter = rememberAppIconPainter(entry.icon),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = entry.title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (entry.showBadge) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error)
             )
         }
     }
 }
 
 /**
- * 搜索结果项：具体设置项卡片（标题 + 描述），
- * 点击后跳转到所属页面并高亮定位到该选项
+ * 搜索结果项：与设置页磁贴同一视觉语言的图标行，
+ * 点击后跳转到所属页面并高亮定位到该选项。
  */
 @Composable
 private fun SearchSettingResultItem(
     item: SearchableSetting,
     onClick: () -> Unit
 ) {
-    Box(
+    val icon = if (item.key == "tmdb") {
+        QuickSettingDestination.TMDB.icon
+    } else {
+        quickDestinationForRoute(item.route)?.icon ?: AppIcon.SETTINGS
+    }
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .shadow(
@@ -611,9 +2379,25 @@ private fun SearchSettingResultItem(
             .clip(SquircleShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .clickable { onClick() }
-            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = rememberAppIconPainter(icon),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(item.titleRes),
                 fontSize = 15.sp,
@@ -633,5 +2417,11 @@ private fun SearchSettingResultItem(
                 )
             }
         }
+        Icon(
+            painter = rememberAppIconPainter(AppIcon.KEYBOARD_ARROW_RIGHT),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.outline,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }

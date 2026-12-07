@@ -456,7 +456,7 @@ internal fun NavGraphBuilder.sharedDestinations(
         PrivacyPolicyScreen(onBack = navigateBack)
     }
 
-    // 定制导航栏
+    // 导航与顶栏
     composable(Routes.NAVIGATION_CUSTOMIZE) {
         NavigationCustomizeScreen(
             settingsRepository = settingsRepository,

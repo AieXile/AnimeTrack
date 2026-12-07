@@ -108,6 +108,9 @@ fun HomeTopBarLayer(
         .collectAsStateWithLifecycle(settingsRepository.cachedTopBarRounded())
     val topBarGlassTheme by settingsRepository.topBarGlassThemeEnabled
         .collectAsStateWithLifecycle(settingsRepository.cachedTopBarGlassThemeEnabled())
+    // 液态玻璃顶栏的自适应亮度着色开关（仅在跟随玻璃材质 + 液态玻璃档时生效）
+    val topBarAdaptiveTint by settingsRepository.topBarAdaptiveTintEnabled
+        .collectAsStateWithLifecycle(settingsRepository.cachedTopBarAdaptiveTintEnabled())
     // 「下滑隐藏顶栏」开关仅用于状态栏遮罩随收拢淡入
     val hideTopBarOnScroll by settingsRepository.hideTopBarOnScrollEnabled
         .collectAsStateWithLifecycle(settingsRepository.cachedHideTopBarOnScroll())
@@ -205,6 +208,7 @@ fun HomeTopBarLayer(
                         backdrop = backdrop,
                         rounded = topBarRounded,
                         glassThemeEnabled = topBarGlassTheme,
+                        adaptiveTint = topBarAdaptiveTint,
                         blurConfig = blurConfig,
                         // 大屏适配：顶栏从侧边导航栏右侧开始；pane 打开时 end 让出 pane 宽度
                         modifier = Modifier

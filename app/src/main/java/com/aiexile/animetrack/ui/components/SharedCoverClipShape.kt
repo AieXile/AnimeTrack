@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope.SharedContentState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
@@ -22,11 +23,25 @@ import androidx.compose.ui.unit.LayoutDirection
  *
  * 共享元素默认的 bounds 动画是 `spring(stiffness = 400, damping = 1,
  * visibilityThreshold = 1px/分量)`（见 Compose `SharedTransitionDefaults`）。
- * 封面飞行距离通常几百 px，对应约 0.2% 的相对精度；圆角进度是 0~1 的
- * 归一化值，取 0.002 让两条曲线同时起步、同时收尾，避免圆角先变完、
- * 封面还在继续飞行。
+ * 圆角进度是 0~1 的归一化值，取 0.002 让两条曲线同时起步、同时收尾。
  */
 private const val CornerProgressVisibilityThreshold = 0.002f
+
+/**
+ * 圆角进度的平滑映射（smootherstep）。
+ *
+ * 进度本身与封面位移共用同一条临界阻尼弹簧，保证同时起步、同时收尾；
+ * 但弹簧速度在开头几十毫秒就达到峰值，作为位移很自然，作为圆角这类
+ * 形状属性会显得前段「突一下」。这里只对圆角输出值做平滑：两端速度归零、
+ * 中段更均匀，起点/终点仍与位移严格对齐。
+ *
+ * 注意：不要把这个映射加到共享进度本身，否则状态角标淡出等消费方
+ * 也会被连带改变。
+ */
+private fun smoothCornerProgress(progress: Float): Float {
+    val x = progress.coerceIn(0f, 1f)
+    return x * x * x * (x * (x * 6f - 15f) + 10f)
+}
 
 /**
  * 详情页封面角标的淡出区间（进度占比）。
@@ -75,7 +90,8 @@ private class SharedCoverClipShape(
         } else {
             0f
         }
-        val bottom = cornerRadius * progress.coerceIn(0f, 1f)
+        // 只平滑圆角输出值：共享进度仍与 bounds 共用同一条弹簧，保证同时收尾
+        val bottom = cornerRadius * smoothCornerProgress(progress)
         return SquircleShape(
             topStart = cornerRadius,
             topEnd = cornerRadius,
@@ -152,8 +168,10 @@ fun rememberSharedCoverBadgeAlpha(
 /**
  * 封面共享元素转场进度：0=卡片形态，1=详情形态。
  *
- * 弹簧规格与默认 sharedElement bounds 动画一致（damping=1、stiffness=400，
- * 仅收窄 visibilityThreshold），保证圆角/角标透明度与封面位移同时收尾。
+ * 与 sharedElement bounds 共用同一条临界阻尼弹簧（damping=1、stiffness=400），
+ * 保证圆角与封面位移同时起步、同时收尾；圆角前段过快的问题由
+ * [SharedCoverClipShape.createOutline] 里的 [smoothCornerProgress] 单独平滑，
+ * 不影响这里的共享进度（角标淡出仍按原始进度计算）。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -166,7 +184,11 @@ private fun rememberSharedCoverProgress(
         transitionSpec = {
             // 与默认 bounds 弹簧同参数（damping=1, stiffness=400），只收窄阈值，
             // 使圆角变化和封面位移同时收尾
-            spring(visibilityThreshold = CornerProgressVisibilityThreshold)
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+                visibilityThreshold = CornerProgressVisibilityThreshold
+            )
         },
         label = "sharedCoverProgress"
     ) { state ->

@@ -145,7 +145,7 @@ val settingsSearchIndex: List<SearchableSetting> = listOf(
         keywords = listOf("切换语言", "简体中文", "English", "language")
     ),
 
-    // ---- 定制导航栏 ----
+    // ---- 导航与顶栏 ----
     SearchableSetting(
         route = Routes.NAVIGATION_CUSTOMIZE, key = "nav_style",
         titleRes = R.string.nav_custom_style_title,
@@ -170,6 +170,12 @@ val settingsSearchIndex: List<SearchableSetting> = listOf(
         route = Routes.NAVIGATION_CUSTOMIZE, key = "topbar_glass",
         titleRes = R.string.nav_custom_topbar_glass, descRes = R.string.nav_custom_topbar_glass_desc,
         keywords = listOf("顶栏玻璃", "毛玻璃", "液态玻璃", "材质")
+    ),
+    SearchableSetting(
+        route = Routes.NAVIGATION_CUSTOMIZE, key = "topbar_adaptive_tint",
+        titleRes = R.string.nav_custom_topbar_adaptive_tint,
+        descRes = R.string.nav_custom_topbar_adaptive_tint_desc,
+        keywords = listOf("顶栏亮度", "自适应亮度", "着色", "adaptive tint", "brightness")
     ),
     SearchableSetting(
         route = Routes.NAVIGATION_CUSTOMIZE, key = "statusbar",

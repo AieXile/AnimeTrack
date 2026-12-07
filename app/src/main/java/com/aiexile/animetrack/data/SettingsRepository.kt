@@ -125,6 +125,8 @@ class SettingsRepository(private val context: Context) {
         private val HIDE_TOPBAR_ON_SCROLL_KEY = booleanPreferencesKey("hide_topbar_on_scroll")
         private val TOP_BAR_ROUNDED_KEY = booleanPreferencesKey("top_bar_rounded")
         private val TOP_BAR_GLASS_THEME_KEY = booleanPreferencesKey("top_bar_glass_theme")
+        // 顶栏液态玻璃的自适应亮度着色：仅顶栏玻璃生效，默认开启
+        private val TOP_BAR_ADAPTIVE_TINT_KEY = booleanPreferencesKey("top_bar_adaptive_tint")
         private val STATUS_BAR_MODE_KEY = stringPreferencesKey("status_bar_mode")
         private val ADVANCED_BLUR_RADIUS_KEY = floatPreferencesKey("advanced_blur_radius")
         private val ADVANCED_BLUR_BACKGROUND_ALPHA_KEY = floatPreferencesKey("advanced_blur_background_alpha")
@@ -169,6 +171,13 @@ class SettingsRepository(private val context: Context) {
         private val HELP_IMPROVE_DIALOG_SHOWN_KEY = booleanPreferencesKey("help_improve_dialog_shown")
         private val DEVELOPER_MODE_KEY = booleanPreferencesKey("developer_mode")
         private val SHARE_BUTTON_ENABLED_KEY = booleanPreferencesKey("share_button_enabled")
+        // 设置页快捷入口：最近进入过的设置目的地 id（逗号分隔，最新在前）
+        private val RECENT_SETTINGS_KEY = stringPreferencesKey("recent_settings")
+        private const val MAX_RECENT_SETTINGS = 6
+        private const val RECENT_SETTINGS_SEPARATOR = ","
+        // 设置页 Bento 磁贴顺序（SettingsTileId.id，逗号分隔）
+        private val SETTINGS_TILE_ORDER_KEY = stringPreferencesKey("settings_tile_order")
+        private const val DEFAULT_SETTINGS_TILE_ORDER = "appearance,navigation,features,data,playback"
         private val TMDB_API_KEY_KEY = stringPreferencesKey("tmdb_api_key")
         private val WEBDAV_AUTO_SYNC_ENABLED_KEY = booleanPreferencesKey("webdav_auto_sync_enabled")
         private val WEBDAV_AUTO_SYNC_ON_DATA_CHANGE_KEY = booleanPreferencesKey("webdav_auto_sync_on_data_change")
@@ -273,6 +282,7 @@ class SettingsRepository(private val context: Context) {
         private const val DEFAULT_HIDE_TOPBAR_ON_SCROLL = false
         private const val DEFAULT_TOP_BAR_ROUNDED = true
         private const val DEFAULT_TOP_BAR_GLASS_THEME = true
+        private const val DEFAULT_TOP_BAR_ADAPTIVE_TINT = true
         private val DEFAULT_STATUS_BAR_MODE = StatusBarMode.SCRIM
         private const val DEFAULT_CUSTOM_GREETING = ""
         private val DEFAULT_GREETING_EFFECT_STYLE = GreetingEffectStyle.TYPING
@@ -585,6 +595,47 @@ class SettingsRepository(private val context: Context) {
     /** 界面风格的同步缓存值：作为 CompositionLocal 初值，避免冷启动首帧闪变 */
     fun cachedChromeStyle(): ChromeStyle = cachedEnumOrDefault(CHROME_STYLE_KEY, DEFAULT_CHROME_STYLE)
 
+    /** 设置页最近使用条目：id 列表，最新在前。 */
+    val recentSettings: Flow<List<String>> =
+        preferenceFlow(RECENT_SETTINGS_KEY, "")
+            .map { value -> parseRecentSettings(value) }
+
+    /** 记录一次设置入口点击；重复项前移，最多保留 [MAX_RECENT_SETTINGS] 条。 */
+    suspend fun recordRecentSetting(id: String) {
+        if (id.isBlank()) return
+        try {
+            context.dataStore.edit { prefs ->
+                val current = parseRecentSettings(prefs[RECENT_SETTINGS_KEY] ?: "")
+                val updated = (listOf(id) + current.filter { it != id })
+                    .take(MAX_RECENT_SETTINGS)
+                val encoded = updated.joinToString(RECENT_SETTINGS_SEPARATOR)
+                prefs[RECENT_SETTINGS_KEY] = encoded
+                prefCache[RECENT_SETTINGS_KEY] = encoded
+            }
+        } catch (e: Exception) {
+            AppLogManager.e(TAG, "最近设置写入失败: id=$id", e)
+        }
+    }
+
+    fun cachedRecentSettings(): List<String> =
+        parseRecentSettings(cachedOrDefault(RECENT_SETTINGS_KEY, ""))
+
+    /** 设置页 Bento 磁贴顺序：id 列表，按用户拖动后的顺序保存。 */
+    val settingsTileOrder: Flow<List<String>> =
+        preferenceFlow(SETTINGS_TILE_ORDER_KEY, DEFAULT_SETTINGS_TILE_ORDER)
+            .map { value -> value.split(RECENT_SETTINGS_SEPARATOR).filter { it.isNotBlank() } }
+
+    suspend fun setSettingsTileOrder(ids: List<String>) =
+        setPreference(SETTINGS_TILE_ORDER_KEY, ids.joinToString(RECENT_SETTINGS_SEPARATOR))
+
+    fun cachedSettingsTileOrder(): List<String> =
+        cachedOrDefault(SETTINGS_TILE_ORDER_KEY, DEFAULT_SETTINGS_TILE_ORDER)
+            .split(RECENT_SETTINGS_SEPARATOR)
+            .filter { it.isNotBlank() }
+
+    private fun parseRecentSettings(value: String): List<String> =
+        value.split(RECENT_SETTINGS_SEPARATOR).filter { it.isNotBlank() }
+
     /** 导航栏四周背景模糊（类 iOS Tab Bar 底部磨砂区域），默认开启；液态玻璃与高级模糊档共用 */
     val capsuleLiquidGlassBackdropBlurEnabled: Flow<Boolean> =
         preferenceFlow(CAPSULE_LIQUID_GLASS_BACKDROP_BLUR_KEY, DEFAULT_CAPSULE_LIQUID_GLASS_BACKDROP_BLUR)
@@ -623,6 +674,17 @@ class SettingsRepository(private val context: Context) {
     /** 顶栏玻璃材质开关的同步缓存值：作为 collectAsState 的初始值，避免首帧闪变 */
     fun cachedTopBarGlassThemeEnabled(): Boolean =
         cachedOrDefault(TOP_BAR_GLASS_THEME_KEY, DEFAULT_TOP_BAR_GLASS_THEME)
+
+    /** 顶栏液态玻璃是否按背后内容明暗自适应着色，默认开启（关闭后退回固定 40% 底色） */
+    val topBarAdaptiveTintEnabled: Flow<Boolean> =
+        preferenceFlow(TOP_BAR_ADAPTIVE_TINT_KEY, DEFAULT_TOP_BAR_ADAPTIVE_TINT)
+
+    suspend fun setTopBarAdaptiveTintEnabled(enabled: Boolean) =
+        setPreference(TOP_BAR_ADAPTIVE_TINT_KEY, enabled)
+
+    /** 顶栏自适应亮度开关的同步缓存值：作为 collectAsState 的初始值，避免首帧闪变 */
+    fun cachedTopBarAdaptiveTintEnabled(): Boolean =
+        cachedOrDefault(TOP_BAR_ADAPTIVE_TINT_KEY, DEFAULT_TOP_BAR_ADAPTIVE_TINT)
 
     /** 顶栏收起后的状态栏处理方式，默认留白遮罩（仅「下滑隐藏顶栏」开启时生效） */
     val statusBarMode: Flow<StatusBarMode> = enumPreference(STATUS_BAR_MODE_KEY, DEFAULT_STATUS_BAR_MODE)

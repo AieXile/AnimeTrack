@@ -45,7 +45,17 @@
     <string name="settings_title">设置</string>
     <string name="settings_search_hint">搜索设置…</string>
     <string name="settings_search_no_result">未找到相关设置</string>
+    <string name="settings_recent_used">最近使用</string>
+    <string name="settings_recommended">推荐设置</string>
+    <string name="settings_drag_hint">拖动把手排序，拖到第一位设为大卡</string>
+    <string name="settings_edit_layout">编辑布局</string>
+    <string name="settings_edit_done">完成</string>
+    <string name="settings_drop_to_promote">松手设为大卡</string>
+    <string name="settings_big_features_meta">卡片 · 观看 · 播放</string>
+    <string name="settings_big_data_meta">导入 · 导出 · 云同步</string>
+    <string name="settings_big_playback_meta">媒体库 · 本地 · 网页</string>
     <string name="settings_tmdb_api_key">TMDB API Key</string>
+    <string name="settings_tmdb_short">TMDB 密钥</string>
     <string name="settings_tmdb_api_key_desc">配置 TMDB 元数据刮削密钥</string>
     <string name="settings_login">登录</string>
     <string name="settings_login_subtitle">同步你的追番数据</string>
@@ -61,7 +71,7 @@
     <string name="settings_appearance_default_subtitle">清透蓝 · 跟随系统</string>
     <string name="settings_font">字体</string>
     <string name="settings_font_subtitle">字体、语言</string>
-    <string name="settings_customize_nav">定制导航栏</string>
+    <string name="settings_customize_nav">导航与顶栏</string>
     <string name="settings_features">功能</string>
     <string name="settings_proxy">代理设置</string>
     <string name="settings_proxy_subtitle">Bangumi 反向代理、HTTP 代理</string>
@@ -72,6 +82,14 @@
     <string name="settings_update_notification_disabled">未开启</string>
     <string name="settings_about">关于</string>
     <string name="settings_privacy_policy">隐私政策</string>
+    <string name="settings_section_account_sync">账号与同步</string>
+    <string name="settings_section_appearance_personalization">外观与个性化</string>
+    <string name="settings_section_features_content">功能与内容</string>
+    <string name="settings_section_playback_network">播放与网络</string>
+    <string name="settings_section_help_about">帮助与关于</string>
+    <string name="settings_customize_nav_subtitle">导航样式、顶栏与首页入口</string>
+    <string name="settings_features_subtitle">卡片显示、观看与详情页播放</string>
+    <string name="settings_about_subtitle">版本信息、更新日志与隐私政策</string>
 
     <!-- AppearanceScreen -->
     <string name="appearance_title">外观与主题</string>
@@ -93,7 +111,10 @@
     <string name="appearance_glass_effect_unsupported">当前设备不支持实时模糊，界面风格将按标准渲染</string>
 
     <!-- NavigationCustomizeScreen -->
-    <string name="nav_custom_title">定制导航栏</string>
+    <string name="nav_custom_title">导航与顶栏</string>
+    <string name="nav_custom_nav_group">导航栏</string>
+    <string name="nav_custom_entries_title">导航入口</string>
+    <string name="nav_custom_entries_subtitle">入口显示与添加按钮位置</string>
     <string name="nav_custom_style_title">导航栏样式</string>
     <string name="nav_custom_style_bottom_desc">经典样式，贴底显示</string>
     <string name="nav_custom_style_capsule_desc">胶囊样式，圆角悬浮</string>
@@ -138,6 +159,8 @@
     <string name="nav_custom_topbar_rounded_desc">顶栏可见时底部两角为 32dp 圆角</string>
     <string name="nav_custom_topbar_glass">顶栏跟随玻璃材质</string>
     <string name="nav_custom_topbar_glass_desc">开启后顶栏使用毛玻璃/液态玻璃；关闭则保持实色</string>
+    <string name="nav_custom_topbar_adaptive_tint">顶栏自适应亮度</string>
+    <string name="nav_custom_topbar_adaptive_tint_desc">按顶栏背后内容的明暗自动调整底色；关闭后使用固定底色</string>
     <string name="nav_custom_statusbar_mode">状态栏显示方式</string>
     <string name="statusbar_mode_fullscreen">全屏</string>
     <string name="statusbar_mode_scrim">留白遮罩</string>

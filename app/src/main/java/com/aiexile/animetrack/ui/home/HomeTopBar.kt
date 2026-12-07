@@ -133,6 +133,8 @@ fun HomeTopBar(
     rounded: Boolean = true,
     /** 是否跟随界面外壳材质档位使用毛玻璃/液态玻璃（设置项，默认开启） */
     glassThemeEnabled: Boolean = true,
+    /** 液态玻璃顶栏是否按背后内容明暗自适应着色（设置项，默认开启） */
+    adaptiveTint: Boolean = true,
     blurConfig: AdvancedBlurConfig = AdvancedBlurConfig.DEFAULT,
     modifier: Modifier = Modifier
 ) {
@@ -165,7 +167,7 @@ fun HomeTopBar(
                         backdrop = glassBackdrop,
                         // 玻璃外形顶边上移：高光的顶部描边落在绘制图层外，屏幕顶部不出亮线
                         shape = { glassShape },
-                        spec = liquidGlassSpec(LiquidGlassKind.Bar),
+                        spec = liquidGlassSpec(LiquidGlassKind.Bar).copy(adaptiveTint = adaptiveTint),
                         // 边缘高光与悬浮胶囊导航栏同款（Highlight.Default）：
                         // 底边/底角内圈一圈高光；顶部描边随外形落在图层外，屏幕顶部不出亮线
                         highlight = { Highlight.Default },

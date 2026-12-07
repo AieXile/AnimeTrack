@@ -70,6 +70,14 @@ class SettingsViewModel(
     val bilibiliTokenExpired: StateFlow<Boolean> = bilibiliAuthManager.tokenExpired
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    // ---- 账号头像：设置页账号磁贴直接展示，避免必须进入账号页才能看到 ----
+    val userAvatar: StateFlow<String?> = userAuthManager.avatar
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val bangumiAvatar: StateFlow<String?> = authManager.userAvatar
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val bilibiliAvatar: StateFlow<String?> = bilibiliAuthManager.userAvatar
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     private val _feedbackUnread = MutableStateFlow(false)
     val feedbackUnread: StateFlow<Boolean> = _feedbackUnread.asStateFlow()
 
@@ -86,6 +94,16 @@ class SettingsViewModel(
                 .filter { it.type == SseEventTypes.FEEDBACK_REPLY }
                 .collect { refreshFeedbackUnread() }
         }
+    }
+
+    /** 记录最近进入的设置入口，供设置页快捷 chip 动态排序。 */
+    fun recordRecentSetting(id: String) {
+        viewModelScope.launch { settingsRepository.recordRecentSetting(id) }
+    }
+
+    /** 保存设置页 Bento 磁贴顺序。 */
+    fun saveSettingsTileOrder(ids: List<String>) {
+        viewModelScope.launch { settingsRepository.setSettingsTileOrder(ids) }
     }
 
     /** 页面恢复时刷新「反馈有新回复」红点（与原实现一致：登录态才查） */

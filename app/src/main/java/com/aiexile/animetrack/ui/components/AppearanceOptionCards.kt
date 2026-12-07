@@ -160,7 +160,8 @@ fun GlassEffectPreviewCard(
 @Composable
 fun GlassEffectPreviewContent(
     style: ChromeStyle,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    backdropContent: @Composable () -> Unit = { GlassPreviewBackground() }
 ) {
     val colorScheme = MaterialTheme.colorScheme
     when (style) {
@@ -175,7 +176,7 @@ fun GlassEffectPreviewContent(
                         .background(colorScheme.surfaceContainerHigh)
                         .layerBackdrop(backdrop)
                 ) {
-                    GlassPreviewBackground()
+                    backdropContent()
                 }
                 // 液态玻璃胶囊：胶囊尺寸按真实 54dp 等比缩到 22dp
                 Row(
@@ -217,7 +218,7 @@ fun GlassEffectPreviewContent(
                         .background(colorScheme.surfaceContainerHigh)
                         .hazeSource(state = hazeState)
                 ) {
-                    GlassPreviewBackground()
+                    backdropContent()
                 }
                 // 毛玻璃胶囊：与真实胶囊同参数，同款 0.5dp 描边
                 Row(
@@ -252,7 +253,7 @@ fun GlassEffectPreviewContent(
                     .fillMaxSize()
                     .background(colorScheme.surfaceContainerHigh)
             ) {
-                GlassPreviewBackground()
+                backdropContent()
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)

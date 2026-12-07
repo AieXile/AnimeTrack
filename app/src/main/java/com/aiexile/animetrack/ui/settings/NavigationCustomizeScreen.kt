@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import com.aiexile.animetrack.ui.components.SquircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScaffoldDefaults
@@ -57,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.aiexile.animetrack.R
 import com.aiexile.animetrack.ui.components.isCompactWidth
+import com.aiexile.animetrack.data.ChromeStyle
 import com.aiexile.animetrack.data.FabLocation
 import com.aiexile.animetrack.data.NavigationLabelMode
 import com.aiexile.animetrack.data.GreetingEffectStyle
@@ -65,6 +67,7 @@ import com.aiexile.animetrack.data.StatusBarMode
 import com.aiexile.animetrack.data.SettingsRepository
 import com.aiexile.animetrack.ui.components.chrome.AppScaffold
 import com.aiexile.animetrack.ui.navigation.Routes
+import com.aiexile.animetrack.ui.theme.LocalChromeStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -90,37 +93,39 @@ fun NavigationCustomizeScreen(
         .collectAsStateWithLifecycle(settingsRepository.cachedTopBarRounded())
     val topBarGlassTheme by settingsRepository.topBarGlassThemeEnabled
         .collectAsStateWithLifecycle(settingsRepository.cachedTopBarGlassThemeEnabled())
+    val topBarAdaptiveTint by settingsRepository.topBarAdaptiveTintEnabled
+        .collectAsStateWithLifecycle(settingsRepository.cachedTopBarAdaptiveTintEnabled())
     val statusBarMode by settingsRepository.statusBarMode
         .collectAsStateWithLifecycle(settingsRepository.cachedStatusBarMode())
 
     // 大屏（Medium/Expanded）使用侧边导航栏且无 FAB：导航样式与 FAB 位置设置无效，隐藏对应分组
     val showCompactOnlySettings = isCompactWidth()
+    val chromeStyle = LocalChromeStyle.current
 
-    // 搜索定位：高亮目标项并滚动到所在分组（锚点索引随大屏条件分组偏移）
+    // 搜索定位：高亮目标项并滚动到所在分组
     val highlightKey = rememberSettingsHighlight(Routes.NAVIGATION_CUSTOMIZE)
     val listState = rememberLazyListState()
-    // 分组顺序：导航栏样式（含图标与文字）→ 添加番剧按钮位置 → 顶部栏 → 内容 → 欢迎语。
-    // 大屏无导航样式/按钮位置分组，图标与文字单独成组（侧边导航栏同样生效）
-    val highlightAnchors = buildMap {
-        var i = 1
-        if (showCompactOnlySettings) {
-            put("nav_style", i); put("label_mode", i); i++
-            put("fab", i); i++
-        } else {
-            put("label_mode", i); i++
-        }
-        put("topbar", i); put("hide_topbar", i); put("topbar_rounded", i)
-        put("topbar_glass", i); put("statusbar", i); i++
-        put("content", i); i++
-        put("greeting", i); put("typing_effect", i)
-    }
+    // 分组顺序：导航栏 → 导航入口 → 顶部栏（含状态栏与首页欢迎语）。
+    // 三个分组都收成可展开卡片，避免页面一眼堆满开关。
+    val highlightAnchors = mapOf(
+        "nav_style" to 1, "label_mode" to 1,
+        "content" to 2, "fab" to 2,
+        "topbar" to 3, "hide_topbar" to 3, "topbar_rounded" to 3,
+        "topbar_glass" to 3, "topbar_adaptive_tint" to 3, "statusbar" to 3,
+        "greeting" to 3, "typing_effect" to 3
+    )
     // 玻璃档滚动定位需补偿顶栏高度，避免目标项被顶栏遮挡
-    // 欢迎语分组索引：聚焦输入框时整组滚动到顶栏下缘，为下方超限提示留出键盘上方冗余
+    // 欢迎语聚焦时整组滚动到顶栏下缘，为下方超限提示留出键盘上方冗余
     val greetingGroupIndex = highlightAnchors["greeting"] ?: 0
-    // 搜索定位命中可展开分组时默认展开，避免高亮项收起不可见
-    // 「图标与文字」已并入导航样式分组：搜索命中任一项都要展开分组，目标项才可见
-    val expandNavStyleGroup = highlightKey == "nav_style" || highlightKey == "label_mode"
-    val expandFabGroup = highlightKey == "fab"
+    val navGroupKeys = setOf("nav_style", "label_mode")
+    val entriesGroupKeys = setOf("content", "fab")
+    val topBarGroupKeys = setOf(
+        "topbar", "hide_topbar", "topbar_rounded", "topbar_glass",
+        "topbar_adaptive_tint", "statusbar", "greeting", "typing_effect"
+    )
+    val expandNavStyleGroup = highlightKey in navGroupKeys
+    val expandEntriesGroup = highlightKey in entriesGroupKeys
+    val expandTopBarGroup = highlightKey in topBarGroupKeys
 
     AppScaffold(
         title = stringResource(R.string.nav_custom_title),
@@ -145,12 +150,12 @@ fun NavigationCustomizeScreen(
         ) {
             item(key = "spacer_top") { Spacer(modifier = Modifier.height(4.dp)) }
 
-            if (showCompactOnlySettings) {
-                item(key = "nav_style_group") {
-                    ExpandableSettingsGroup(
-                        title = stringResource(R.string.nav_custom_style_title),
-                        expanded = expandNavStyleGroup
-                    ) {
+            item(key = "nav_group") {
+                ExpandableSettingsGroup(
+                    title = stringResource(R.string.nav_custom_nav_group),
+                    expanded = expandNavStyleGroup || highlightKey == null
+                ) {
+                    if (showCompactOnlySettings) {
                         Row(
                             modifier = rememberHighlightModifier("nav_style", highlightKey),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -168,54 +173,52 @@ fun NavigationCustomizeScreen(
                                 onClick = { scope.launch { settingsRepository.setNavigationStyle(NavigationStyle.CAPSULE) } }
                             )
                         }
-                        // 图标与文字并入「导航栏样式」：样式与显示方式共用同一张分组卡片
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = stringResource(R.string.nav_custom_label_mode_title),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        NavigationLabelModeSelector(
-                            selected = navigationLabelMode,
-                            onSelect = { mode ->
-                                scope.launch { settingsRepository.setNavigationLabelMode(mode) }
-                            },
-                            modifier = rememberHighlightModifier("label_mode", highlightKey)
-                        )
+                        Spacer(modifier = Modifier.height(14.dp))
                     }
-                }
-            } else {
-                // 大屏使用侧边导航栏，没有导航样式分组：图标与文字单独成组（侧栏同样生效）
-                item(key = "label_mode_group") {
-                    SettingsGroup(
-                        title = stringResource(R.string.nav_custom_label_mode_title),
-                        subtitle = stringResource(R.string.nav_custom_label_mode_subtitle),
+                    GroupSubheading(text = stringResource(R.string.nav_custom_label_mode_title))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    NavigationLabelModeSelector(
+                        selected = navigationLabelMode,
+                        onSelect = { mode ->
+                            scope.launch { settingsRepository.setNavigationLabelMode(mode) }
+                        },
                         modifier = rememberHighlightModifier("label_mode", highlightKey)
-                    ) {
-                        NavigationLabelModeSelector(
-                            selected = navigationLabelMode,
-                            onSelect = { mode ->
-                                scope.launch { settingsRepository.setNavigationLabelMode(mode) }
-                            }
-                        )
-                    }
+                    )
                 }
             }
 
-            // 添加番剧按钮位置：手机无侧边导航栏时才有效，放在导航样式与顶部栏之间
-            if (showCompactOnlySettings) {
-                item(key = "fab_group") {
-                    ExpandableSettingsGroup(
-                        title = stringResource(R.string.nav_custom_fab_title),
-                        expanded = expandFabGroup,
-                        subtitle = if (fabLocation.resolveFor(navigationStyle) != fabLocation) {
-                            stringResource(R.string.nav_custom_fab_nav_bar_fallback)
-                        } else {
-                            null
-                        }
-                    ) {
+            item(key = "entries_group") {
+                ExpandableSettingsGroup(
+                    title = stringResource(R.string.nav_custom_entries_title),
+                    subtitle = stringResource(R.string.nav_custom_entries_subtitle),
+                    expanded = expandEntriesGroup
+                ) {
+                    GroupSubheading(text = stringResource(R.string.nav_custom_content_title))
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Column(modifier = rememberHighlightModifier("content", highlightKey)) {
+                        SwitchItem(
+                            title = stringResource(R.string.nav_custom_show_favorites),
+                            description = stringResource(R.string.nav_custom_show_favorites_desc),
+                            checked = showFavorites,
+                            onCheckedChange = { scope.launch { settingsRepository.setShowFavorites(it) } }
+                        )
+                        SwitchItem(
+                            title = stringResource(R.string.nav_custom_show_timeline),
+                            description = stringResource(R.string.nav_custom_show_timeline_desc),
+                            checked = showTimeline,
+                            onCheckedChange = { scope.launch { settingsRepository.setShowTimeline(it) } }
+                        )
+                        SwitchItem(
+                            title = stringResource(R.string.nav_custom_show_schedule),
+                            description = stringResource(R.string.nav_custom_show_schedule_desc),
+                            checked = showSchedule,
+                            onCheckedChange = { scope.launch { settingsRepository.setShowSchedule(it) } }
+                        )
+                    }
+                    if (showCompactOnlySettings) {
+                        GroupDivider()
+                        GroupSubheading(text = stringResource(R.string.nav_custom_fab_title))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = rememberHighlightModifier("fab", highlightKey),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -239,15 +242,23 @@ fun NavigationCustomizeScreen(
                                 onClick = { scope.launch { settingsRepository.setFabLocation(FabLocation.NAV_BAR) } }
                             )
                         }
+                        if (fabLocation.resolveFor(navigationStyle) != fabLocation) {
+                            Text(
+                                text = stringResource(R.string.nav_custom_fab_nav_bar_fallback),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            // 顶部栏行为：手机与平板均可用
             item(key = "topbar_group") {
-                SettingsGroup(
+                ExpandableSettingsGroup(
                     title = stringResource(R.string.nav_custom_topbar_title),
                     subtitle = stringResource(R.string.nav_custom_topbar_subtitle),
+                    expanded = expandTopBarGroup,
                     modifier = rememberHighlightModifier("topbar", highlightKey)
                 ) {
                     SwitchItem(
@@ -274,7 +285,35 @@ fun NavigationCustomizeScreen(
                         itemKey = "topbar_glass",
                         highlightKey = highlightKey
                     )
-                    // 状态栏显示方式：仅「下滑隐藏顶栏」开启时可选，动画展开/收起避免高度跳变闪动
+                    // 顶栏自适应亮度：仅「顶栏跟随玻璃材质」+ 液态玻璃档下出现
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = topBarGlassTheme && chromeStyle == ChromeStyle.LIQUID_GLASS,
+                        enter = androidx.compose.animation.expandVertically(
+                            animationSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                            )
+                        ) + androidx.compose.animation.fadeIn(
+                            animationSpec = androidx.compose.animation.core.tween(300)
+                        ),
+                        exit = androidx.compose.animation.shrinkVertically(
+                            animationSpec = androidx.compose.animation.core.tween(200)
+                        ) + androidx.compose.animation.fadeOut(
+                            animationSpec = androidx.compose.animation.core.tween(200)
+                        )
+                    ) {
+                        SwitchItem(
+                            title = stringResource(R.string.nav_custom_topbar_adaptive_tint),
+                            description = stringResource(R.string.nav_custom_topbar_adaptive_tint_desc),
+                            checked = topBarAdaptiveTint,
+                            onCheckedChange = {
+                                scope.launch { settingsRepository.setTopBarAdaptiveTintEnabled(it) }
+                            },
+                            itemKey = "topbar_adaptive_tint",
+                            highlightKey = highlightKey
+                        )
+                    }
+                    // 状态栏显示方式：仅「下滑隐藏顶栏」开启时可选，整段动画展开避免高度跳变
                     androidx.compose.animation.AnimatedVisibility(
                         visible = hideTopBarOnScroll,
                         enter = androidx.compose.animation.expandVertically(
@@ -292,12 +331,8 @@ fun NavigationCustomizeScreen(
                         )
                     ) {
                         Column(modifier = rememberHighlightModifier("statusbar", highlightKey)) {
-                            Text(
-                                text = stringResource(R.string.nav_custom_statusbar_mode),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            GroupDivider()
+                            GroupSubheading(text = stringResource(R.string.nav_custom_statusbar_mode))
                             Spacer(modifier = Modifier.height(8.dp))
                             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                                 StatusBarMode.entries.forEachIndexed { index, mode ->
@@ -321,82 +356,55 @@ fun NavigationCustomizeScreen(
                             }
                         }
                     }
-                }
-            }
 
-            item(key = "content_group") {
-                SettingsGroup(
-                    title = stringResource(R.string.nav_custom_content_title),
-                    subtitle = stringResource(R.string.nav_custom_content_subtitle),
-                    modifier = rememberHighlightModifier("content", highlightKey)
-                ) {
-                    Column {
-                        SwitchItem(
-                            title = stringResource(R.string.nav_custom_show_favorites),
-                            description = stringResource(R.string.nav_custom_show_favorites_desc),
-                            checked = showFavorites,
-                            onCheckedChange = { scope.launch { settingsRepository.setShowFavorites(it) } }
+                    GroupDivider()
+                    Column(modifier = rememberHighlightModifier("greeting", highlightKey)) {
+                        GroupSubheading(text = stringResource(R.string.nav_custom_greeting_title))
+                        Text(
+                            text = stringResource(R.string.nav_custom_greeting_subtitle),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp)
                         )
-                        SwitchItem(
-                            title = stringResource(R.string.nav_custom_show_timeline),
-                            description = stringResource(R.string.nav_custom_show_timeline_desc),
-                            checked = showTimeline,
-                            onCheckedChange = { scope.launch { settingsRepository.setShowTimeline(it) } }
-                        )
-                        SwitchItem(
-                            title = stringResource(R.string.nav_custom_show_schedule),
-                            description = stringResource(R.string.nav_custom_show_schedule_desc),
-                            checked = showSchedule,
-                            onCheckedChange = { scope.launch { settingsRepository.setShowSchedule(it) } }
-                        )
-                    }
-                }
-            }
-
-            item(key = "greeting_group") {
-                SettingsGroup(
-                    title = stringResource(R.string.nav_custom_greeting_title),
-                    subtitle = stringResource(R.string.nav_custom_greeting_subtitle),
-                    modifier = rememberHighlightModifier("greeting", highlightKey)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val greetingEffectStyle by settingsRepository.greetingEffectStyle
-                            .collectAsStateWithLifecycle(settingsRepository.cachedGreetingEffectStyle())
-                        SingleChoiceSegmentedButtonRow(
-                            modifier = rememberHighlightModifier("typing_effect", highlightKey)
-                                .fillMaxWidth()
-                        ) {
-                            GreetingEffectStyle.entries.forEachIndexed { index, style ->
-                                SegmentedButton(
-                                    selected = greetingEffectStyle == style,
-                                    onClick = { scope.launch { settingsRepository.setGreetingEffectStyle(style) } },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = index,
-                                        count = GreetingEffectStyle.entries.size
-                                    ),
-                                    icon = {},
-                                    label = {
-                                        Text(
-                                            text = stringResource(style.labelRes),
-                                            maxLines = 1,
-                                            fontSize = 13.sp
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                        CustomGreetingField(
-                            customGreeting = settingsRepository.customGreeting.collectAsStateWithLifecycle("").value,
-                            onGreetingChange = { scope.launch { settingsRepository.setCustomGreeting(it) } },
-                            onFocus = {
-                                scope.launch {
-                                    // 略延迟避开键盘弹出动画与输入框自带 bringIntoView 的滚动竞争，
-                                    // 最终以整组（含超限提示）完整露出在键盘上方为准
-                                    delay(250)
-                                    listState.animateScrollToItem(greetingGroupIndex, chrome.scrollCompensation)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val greetingEffectStyle by settingsRepository.greetingEffectStyle
+                                .collectAsStateWithLifecycle(settingsRepository.cachedGreetingEffectStyle())
+                            SingleChoiceSegmentedButtonRow(
+                                modifier = rememberHighlightModifier("typing_effect", highlightKey)
+                                    .fillMaxWidth()
+                            ) {
+                                GreetingEffectStyle.entries.forEachIndexed { index, style ->
+                                    SegmentedButton(
+                                        selected = greetingEffectStyle == style,
+                                        onClick = { scope.launch { settingsRepository.setGreetingEffectStyle(style) } },
+                                        shape = SegmentedButtonDefaults.itemShape(
+                                            index = index,
+                                            count = GreetingEffectStyle.entries.size
+                                        ),
+                                        icon = {},
+                                        label = {
+                                            Text(
+                                                text = stringResource(style.labelRes),
+                                                maxLines = 1,
+                                                fontSize = 13.sp
+                                            )
+                                        }
+                                    )
                                 }
                             }
-                        )
+                            CustomGreetingField(
+                                customGreeting = settingsRepository.customGreeting.collectAsStateWithLifecycle("").value,
+                                onGreetingChange = { scope.launch { settingsRepository.setCustomGreeting(it) } },
+                                onFocus = {
+                                    scope.launch {
+                                        // 略延迟避开键盘弹出动画与输入框自带 bringIntoView 的滚动竞争
+                                        delay(250)
+                                        listState.animateScrollToItem(greetingGroupIndex, chrome.scrollCompensation)
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -404,6 +412,25 @@ fun NavigationCustomizeScreen(
             item(key = "spacer_bottom") { Spacer(modifier = Modifier.height(16.dp)) }
         }
     }
+}
+
+/** 分组内小标题：把同一大类里的设置再切成更易懂的小块。 */
+@Composable
+private fun GroupSubheading(text: String) {
+    Text(
+        text = text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun GroupDivider() {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        modifier = Modifier.padding(vertical = 14.dp)
+    )
 }
 
 /** 导航样式卡片：标签在上、预览居中、描述在下，选中态仅以外框标识（并排布局用竖版卡片） */
