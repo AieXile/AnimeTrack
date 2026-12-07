@@ -218,7 +218,7 @@ AnimeTrack 已作为发送方实现该协议（详情页一键唤起外部播放
 
 欢迎通过 [Issue](https://github.com/AieXile/AnimeTrack/issues) 报告问题或提出建议，也欢迎 Fork 项目并提交 PR。
 
-源码基于 Kotlin、Jetpack Compose、Material 3 与 Media3 构建（需要 JDK 21 与 Android SDK Platform 37.1），可通过 `./gradlew :app:assembleDebug`（Windows 使用 `.\gradlew.bat :app:assembleDebug`）自行编译。
+源码基于 Kotlin、Jetpack Compose、Material 3 与 Media3 构建（需要 JDK 21 与 Android SDK Platform 37.2），可通过 `./gradlew :app:assembleDebug`（Windows 使用 `.\gradlew.bat :app:assembleDebug`）自行编译。
 
 如果你喜欢这个项目，请给我们一个 Star 支持一下！
 

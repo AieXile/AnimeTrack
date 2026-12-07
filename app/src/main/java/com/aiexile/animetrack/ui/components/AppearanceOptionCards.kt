@@ -34,8 +34,8 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.kyant.shapes.Capsule
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -188,12 +188,13 @@ fun GlassEffectPreviewContent(
                             backdrop = backdrop,
                             shape = { Capsule() },
                             effects = {
-                                if (spec.vibrancy) vibrancy()
+                                if (spec.saturation != 1f) colorControls(saturation = spec.saturation)
                                 if (spec.blurRadius > 0.dp) blur(spec.blurRadius.toPx())
                                 if (spec.lensRefractionHeight > 0.dp) {
                                     lens(
                                         spec.lensRefractionHeight.toPx() * GlassPreviewCapsuleScale,
-                                        spec.lensRefractionAmount.toPx() * GlassPreviewCapsuleScale
+                                        spec.lensRefractionAmount.toPx() * GlassPreviewCapsuleScale,
+                                        depthEffect = spec.lensDepthEffect
                                     )
                                 }
                             },

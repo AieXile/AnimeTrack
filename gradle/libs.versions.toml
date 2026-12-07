@@ -26,8 +26,9 @@ media3 = "1.11.1"
 assMedia = "0.5.1"
 graphicsShapes = "1.1.0"
 haze = "1.7.2"
-backdrop = "2.0.0"
-kyantShapes = "1.2.0"
+backdrop = "2.0.2"
+kyantShapes = "1.2.1"
+liquify = "2.0.0"
 profileinstaller = "1.4.1"
 benchmarkMacro = "1.5.0"
 baselineprofile = "1.5.0"
@@ -87,6 +88,7 @@ graphics-shapes = { group = "androidx.graphics", name = "graphics-shapes", versi
 haze = { group = "dev.chrisbanes.haze", name = "haze", version.ref = "haze" }
 backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "backdrop" }
 kyant-shapes = { group = "io.github.kyant0", name = "shapes", version.ref = "kyantShapes" }
+liquify = { group = "io.github.3bdul7akim", name = "liquify", version.ref = "liquify" }
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmarkMacro" }
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitVersion" }

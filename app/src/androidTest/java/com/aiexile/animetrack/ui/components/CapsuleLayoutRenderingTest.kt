@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -19,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
@@ -30,13 +30,15 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.aiexile.animetrack.ui.home.BesideNavFabSize
 import com.aiexile.animetrack.ui.home.BesideNavFabSlotWidth
-import com.aiexile.animetrack.ui.home.besideNavFabSquish
+import com.aiexile.animetrack.ui.home.BesideNavParkedInset
+import com.aiexile.animetrack.ui.home.BesideNavParkedScale
+import com.aiexile.animetrack.ui.home.besideNavFabMorphLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -45,7 +47,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
-/** 对照原来的 Dp padding/offset/缩放公式，检查延迟读取没有改变布局或动画形状。 */
+/** 对照原来的 Dp padding/尺寸/位移公式，检查延迟读取没有改变布局或动画形状。 */
 @RunWith(AndroidJUnit4::class)
 class CapsuleLayoutRenderingTest {
     @get:Rule
@@ -86,16 +88,16 @@ class CapsuleLayoutRenderingTest {
     private fun ReferenceLayout(reserve: State<Dp>) {
         val width = reserve.value
         val progress = (width / BesideNavFabSlotWidth).coerceIn(0f, 1f)
-        val squash = (1f - progress) * 0.35f
+        val fabSize = lerp(BesideNavFabSize * BesideNavParkedScale, BesideNavFabSize, progress)
+        val centerShift = (BesideNavFabSize - fabSize) / 2f
+        val inset = BesideNavParkedInset * (1f - progress)
         Frame(
             tag = ReferenceTag,
             capsulePadding = Modifier.padding(end = width),
-            slotMotion = Modifier
-                .offset(x = (BesideNavFabSize + 32.dp) * (1f - width / BesideNavFabSlotWidth))
-                .graphicsLayer {
-                    scaleX = 1f - squash
-                    scaleY = 1f + squash * 0.5f
-                },
+            slotContainerModifier = Modifier
+                .size(BesideNavFabSize)
+                .offset(x = centerShift - inset, y = centerShift),
+            slotSize = fabSize,
         )
     }
 
@@ -103,24 +105,23 @@ class CapsuleLayoutRenderingTest {
     private fun DeferredLayout(reserve: State<Dp>, compositions: AtomicInteger) {
         SideEffect { compositions.incrementAndGet() }
         val readReserve = remember(reserve) { { reserve.value } }
+        val readProgress = remember(reserve) { { (reserve.value / BesideNavFabSlotWidth).coerceIn(0f, 1f) } }
         val endPadding = rememberCapsuleEndPadding(readReserve)
         Frame(
             tag = DeferredTag,
             capsulePadding = Modifier.padding(endPadding),
-            slotMotion = Modifier
-                .offset {
-                    IntOffset(
-                        ((BesideNavFabSize + 32.dp) *
-                            (1f - reserve.value / BesideNavFabSlotWidth)).roundToPx(),
-                        0,
-                    )
-                }
-                .besideNavFabSquish(readReserve),
+            slotContainerModifier = Modifier.besideNavFabMorphLayout(readProgress),
+            slotSize = null,
         )
     }
 
     @Composable
-    private fun Frame(tag: String, capsulePadding: Modifier, slotMotion: Modifier) {
+    private fun Frame(
+        tag: String,
+        capsulePadding: Modifier,
+        slotContainerModifier: Modifier,
+        slotSize: Dp?,
+    ) {
         Box(
             Modifier
                 .requiredSize(260.dp, 100.dp)
@@ -140,10 +141,14 @@ class CapsuleLayoutRenderingTest {
                 Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 32.dp, bottom = 25.dp)
-                    .then(slotMotion)
-                    .requiredSize(BesideNavFabSize)
-                    .background(Color(0xFF226655)),
-            )
+                    .then(slotContainerModifier),
+            ) {
+                Box(
+                    Modifier
+                        .then(if (slotSize != null) Modifier.requiredSize(slotSize) else Modifier.fillMaxSize())
+                        .background(Color(0xFF226655)),
+                )
+            }
         }
     }
 

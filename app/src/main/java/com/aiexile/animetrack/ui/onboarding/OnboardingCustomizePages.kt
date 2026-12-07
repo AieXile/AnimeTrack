@@ -58,8 +58,8 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.kyant.shapes.Capsule
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -561,12 +561,13 @@ internal fun MiniPhonePreview(
                                 backdrop = glassBackdrop,
                                 shape = { Capsule() },
                                 effects = {
-                                    if (glassSpec.vibrancy) vibrancy()
+                                    if (glassSpec.saturation != 1f) colorControls(saturation = glassSpec.saturation)
                                     if (glassSpec.blurRadius > 0.dp) blur(glassSpec.blurRadius.toPx())
                                     if (glassSpec.lensRefractionHeight > 0.dp) {
                                         lens(
                                             glassSpec.lensRefractionHeight.toPx() * glassScale,
-                                            glassSpec.lensRefractionAmount.toPx() * glassScale
+                                            glassSpec.lensRefractionAmount.toPx() * glassScale,
+                                            depthEffect = glassSpec.lensDepthEffect
                                         )
                                     }
                                 },

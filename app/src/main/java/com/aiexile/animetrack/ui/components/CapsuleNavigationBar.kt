@@ -79,6 +79,7 @@ fun CapsuleNavigationBar(
     backdrop: Backdrop? = null,
     /** 「导航栏旁」FAB 预留的右侧宽度（含按钮宽 + 间隔）：胶囊在剩余空间内 fillMaxWidth 让位 */
     reserveEndWidth: () -> Dp = { 0.dp },
+    useLiquifyGroup: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val endPadding = rememberCapsuleEndPadding(reserveEndWidth)
@@ -103,6 +104,7 @@ fun CapsuleNavigationBar(
                 pagerState = pagerState,
                 labelMode = labelMode,
                 backdrop = liquidBackdrop,
+                useLiquifyGroup = useLiquifyGroup,
                 modifier = Modifier.fillMaxWidth()
             )
         }

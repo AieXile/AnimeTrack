@@ -218,7 +218,7 @@ AnimeTrack already implements the sender side (one-tap external launch from the 
 
 Issues, suggestions, forks, and Pull Requests are always welcome via [Issues](https://github.com/AieXile/AnimeTrack/issues).
 
-Built with Kotlin, Jetpack Compose, Material 3, and Media3 (requires JDK 21 and Android SDK Platform 37.1): build locally with `./gradlew :app:assembleDebug` (`.\gradlew.bat :app:assembleDebug` on Windows).
+Built with Kotlin, Jetpack Compose, Material 3, and Media3 (requires JDK 21 and Android SDK Platform 37.2): build locally with `./gradlew :app:assembleDebug` (`.\gradlew.bat :app:assembleDebug` on Windows).
 
 If you like this project, please consider giving it a Star!
 
