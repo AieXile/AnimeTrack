@@ -218,7 +218,7 @@ AnimeTrack は送信側を実装済みです（詳細ページから外部プレ
 
 バグ報告・機能提案は [Issue](https://github.com/AieXile/AnimeTrack/issues) へ、Fork や Pull Request も大歓迎です。
 
-本クライアントは Kotlin・Jetpack Compose・Material 3・Media3 で構築されており（JDK 21 および Android SDK Platform 37.1 が必要）、`./gradlew :app:assembleDebug`（Windows は `.\gradlew.bat :app:assembleDebug`）でビルドできます。
+本クライアントは Kotlin・Jetpack Compose・Material 3・Media3 で構築されており（JDK 21 および Android SDK Platform 37.2 が必要）、`./gradlew :app:assembleDebug`（Windows は `.\gradlew.bat :app:assembleDebug`）でビルドできます。
 
 気に入っていただけたら、ぜひ Star で応援してください！
 

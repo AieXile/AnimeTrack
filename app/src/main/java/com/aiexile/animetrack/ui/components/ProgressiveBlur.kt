@@ -18,7 +18,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.BackdropEffectScope
-import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
@@ -34,7 +34,8 @@ import dev.chrisbanes.haze.hazeEffect
  * - Haze（[ProgressiveHazeBlur]）：SDK 33+ 由着色器渐变模糊半径；较低版本由 Haze
  *   用同一条渐变曲线给满强度模糊做透明度遮罩，避免分段裁剪产生接缝。
  * - 液态玻璃（[ProgressiveBackdropBlur]）：kyant backdrop 没有 progressive API，
- *   由本文件用 [ProgressiveBlurLayers] 层不同半径的 `drawBackdrop` 叠出来。
+ *   由本文件用 [ProgressiveBlurLayers] 层不同半径的 `drawPlainBackdrop` 叠出来
+ *   （plain 变体没有 highlight/shadow 管线，只走模糊，成本低于完整 `drawBackdrop`）。
  *
  * 过渡带之外按端点强度继续：0 = 无模糊，1 = 满强度。因此调用方只需要描述
  * 「从哪到哪、从多少到多少」，不用关心两个后端各自的差异。
@@ -167,12 +168,10 @@ internal fun ProgressiveBackdropBlur(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .drawBackdrop(
+                        .drawPlainBackdrop(
                             backdrop = backdrop,
                             shape = { shape },
-                            effects = { effects(maxBlurRadius * intensity) },
-                            highlight = null,
-                            shadow = null
+                            effects = { effects(maxBlurRadius * intensity) }
                         )
                 )
             }

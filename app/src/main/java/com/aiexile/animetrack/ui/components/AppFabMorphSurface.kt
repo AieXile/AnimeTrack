@@ -141,6 +141,8 @@ private fun lerpGlassSpec(fab: LiquidGlassSpec, card: LiquidGlassSpec, fraction:
         blurRadius = lerpDp(fab.blurRadius, card.blurRadius, fraction),
         lensRefractionHeight = lerpDp(fab.lensRefractionHeight, card.lensRefractionHeight, lensFraction),
         lensRefractionAmount = lerpDp(fab.lensRefractionAmount, card.lensRefractionAmount, lensFraction),
-        vibrancy = fab.vibrancy && card.vibrancy
+        saturation = minOf(fab.saturation, card.saturation),
+        lensDepthEffect = fab.lensDepthEffect,
+        adaptiveTint = fab.adaptiveTint && card.adaptiveTint
     )
 }

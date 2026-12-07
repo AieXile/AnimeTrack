@@ -367,6 +367,7 @@ internal fun LiquidGlassNavBar(
                     lens(
                         10f.dp.toPx() * progress,
                         14f.dp.toPx() * progress,
+                        depthEffect = true,
                         chromaticAberration = true
                     )
                 },

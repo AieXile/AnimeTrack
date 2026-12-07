@@ -6,20 +6,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.aiexile.animetrack.ui.theme.isAppDarkTheme
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.BackdropEffectScope
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.effects.runtimeShaderEffect
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 
 /**
- * 液态玻璃渲染规格：底色（含透明度）+ 模糊 + 折射参数。
+ * 液态玻璃渲染规格：底色（含透明度）+ 模糊 + 折射 + 饱和度 / 深度折射 / 自适应着色。
  *
  * 此前胶囊、悬浮 FAB、顶栏玻璃条各自手写 `vibrancy + blur + lens + drawRect(底色)`，
  * 参数分散在多个文件里，同一套「液态玻璃」开关下出现「导航栏更白、按钮更透」的
@@ -32,12 +35,17 @@ data class LiquidGlassSpec(
     val blurRadius: Dp,
     val lensRefractionHeight: Dp,
     val lensRefractionAmount: Dp,
-    val vibrancy: Boolean = true
+    /** 背景饱和度倍数（1f = 不处理）；与旧 `vibrancy()` 的 1.5f 等价，可按场景分档 */
+    val saturation: Float = 1.5f,
+    /** lens 深度折射：给玻璃边缘做出厚度渐变；大面积玻璃有 RenderThread 崩溃风险，默认关闭 */
+    val lensDepthEffect: Boolean = false,
+    /** 按 backdrop 局部亮度自适应叠加深/浅底色（Android 13+ 生效）；大面积慎用 */
+    val adaptiveTint: Boolean = false
 )
 
 /**
  * 玻璃使用场景（决定白度/磨砂强度）：
- * - [Capsule]：悬浮胶囊导航。54dp 高宽条，8dp 模糊 + 24dp 折射，
+ * - [Capsule]：悬浮胶囊导航。54dp 高宽条，8dp 模糊 + 24dp 折射（开启深度折射做厚度感），
  *   参照 Kyant0 LiquidBottomTabs 示例，是整套液态玻璃的「白度基准」。
  * - [CapsuleCompanion]：「导航栏旁」的加号/回到顶部按钮。与胶囊同底色、同模糊
  *   （= 同白度），折射按 52dp 小面积收敛到 12dp，避免折射区互相重叠把按钮洗成色块。
@@ -46,8 +54,8 @@ data class LiquidGlassSpec(
  * - [Bar]：状态栏玻璃条。细条不做折射（避免边缘畸变），只模糊 + 底色。
  * - [Menu]：设置项选项菜单卡片。独立成档：16dp 模糊 + 低底色（比毛玻璃档更透），
  *   不做折射与边缘高光——两者在大卡片上均触发真机 RenderThread 闪退（2026-10-20）。
- * - [Scrim]：导航栏四周的磨砂背板。底色更淡且不加 vibrancy
- *   （vibrancy 的 ColorFilterEffect 叠加在该层会触发 GPU 水平细线伪影）。
+ * - [Scrim]：导航栏四周的磨砂背板。底色更淡且不做饱和度处理
+ *   （ColorFilterEffect 叠加在该层会触发 GPU 水平细线伪影）。
  */
 enum class LiquidGlassKind { Capsule, CapsuleCompanion, Fab, Bar, Menu, Scrim }
 
@@ -78,7 +86,8 @@ fun liquidGlassSpec(kind: LiquidGlassKind, darkTheme: Boolean): LiquidGlassSpec 
             containerColor = surface,
             blurRadius = 8.dp,
             lensRefractionHeight = 24.dp,
-            lensRefractionAmount = 24.dp
+            lensRefractionAmount = 24.dp,
+            lensDepthEffect = true
         )
 
         LiquidGlassKind.CapsuleCompanion -> LiquidGlassSpec(
@@ -92,14 +101,16 @@ fun liquidGlassSpec(kind: LiquidGlassKind, darkTheme: Boolean): LiquidGlassSpec 
             containerColor = surface,
             blurRadius = 2.dp,
             lensRefractionHeight = 12.dp,
-            lensRefractionAmount = 24.dp
+            lensRefractionAmount = 24.dp,
+            saturation = 1.6f
         )
 
         LiquidGlassKind.Bar -> LiquidGlassSpec(
             containerColor = surface,
             blurRadius = 8.dp,
             lensRefractionHeight = 0.dp,
-            lensRefractionAmount = 0.dp
+            lensRefractionAmount = 0.dp,
+            adaptiveTint = true
         )
 
         LiquidGlassKind.Menu -> LiquidGlassSpec(
@@ -109,7 +120,8 @@ fun liquidGlassSpec(kind: LiquidGlassKind, darkTheme: Boolean): LiquidGlassSpec 
             // （2026-10-20 试验，单独 lens、已无 Highlight 仍崩），Menu 档与 Bar 同策略不做畸变
             blurRadius = 16.dp,
             lensRefractionHeight = 0.dp,
-            lensRefractionAmount = 0.dp
+            lensRefractionAmount = 0.dp,
+            saturation = 1.35f
         )
 
         LiquidGlassKind.Scrim -> LiquidGlassSpec(
@@ -117,7 +129,8 @@ fun liquidGlassSpec(kind: LiquidGlassKind, darkTheme: Boolean): LiquidGlassSpec 
             blurRadius = 8.dp,
             lensRefractionHeight = 0.dp,
             lensRefractionAmount = 0.dp,
-            vibrancy = false
+            // 不叠加 ColorFilter：vibrancy 的 ColorFilterEffect 在该层会触发 GPU 水平细线伪影
+            saturation = 1f
         )
     }
 }
@@ -128,16 +141,18 @@ fun liquidGlassSpec(kind: LiquidGlassKind): LiquidGlassSpec =
     liquidGlassSpec(kind, isAppDarkTheme())
 
 /**
- * 按 [spec] 渲染一块液态玻璃（采样 [backdrop] 内容 + vibrancy + blur + lens + 底色）。
+ * 按 [spec] 渲染一块液态玻璃（采样 [backdrop] 内容 + 饱和度 + blur + lens + 底色）。
  *
  * 保留 kyant `drawBackdrop` 的默认边缘高光/外阴影（与改造前一致）；磨砂背板这类
  * 不需要高光的场景显式传 null。[layerBlock] 用于按压放大 / 拖拽形变等交互物理。
  *
- * @param blurFirst 先模糊后提亮。`blur` 只有在「非 Clamp 边缘」或「前面已有 RenderEffect」
- *   时才会申请采样 padding；先做 vibrancy 会触发 padding，玻璃缓冲区因此比组件四周各多出
+ * 效果顺序遵循库文档的 `color filter ⇒ blur ⇒ lens`；[blurFirst] 是唯一例外（见下）。
+ *
+ * @param blurFirst 先模糊后调色。`blur` 只有在「非 Clamp 边缘」或「前面已有 RenderEffect」
+ *   时才会申请采样 padding；先做 colorControls 会触发 padding，玻璃缓冲区因此比组件四周各多出
  *   一圈透明像素——贴屏幕边缘的通栏玻璃（主页顶栏/状态栏玻璃条）会把模糊核边缘的透明像素
  *   平均进结果，最外一圈变成半透明、看起来「没有模糊」。先 blur（Clamp、无 padding）后
- *   vibrancy，缓冲区与组件等大，边缘按缓冲区边界 clamp，通栏玻璃边缘保持满强度模糊。
+ *   调色，缓冲区与组件等大，边缘按缓冲区边界 clamp，通栏玻璃边缘保持满强度模糊。
  */
 internal fun Modifier.drawLiquidGlass(
     backdrop: Backdrop,
@@ -154,13 +169,18 @@ internal fun Modifier.drawLiquidGlass(
     effects = {
         if (blurFirst) {
             if (spec.blurRadius > 0.dp) blur(spec.blurRadius.toPx())
-            if (spec.vibrancy) vibrancy()
+            if (spec.saturation != 1f) colorControls(saturation = spec.saturation)
         } else {
-            if (spec.vibrancy) vibrancy()
+            if (spec.saturation != 1f) colorControls(saturation = spec.saturation)
             if (spec.blurRadius > 0.dp) blur(spec.blurRadius.toPx())
         }
+        if (spec.adaptiveTint) adaptiveGlassTint(spec.containerColor)
         if (spec.lensRefractionHeight > 0.dp && spec.lensRefractionAmount > 0.dp) {
-            lens(spec.lensRefractionHeight.toPx(), spec.lensRefractionAmount.toPx())
+            lens(
+                spec.lensRefractionHeight.toPx(),
+                spec.lensRefractionAmount.toPx(),
+                depthEffect = spec.lensDepthEffect
+            )
         }
     },
     highlight = highlight,
@@ -169,3 +189,41 @@ internal fun Modifier.drawLiquidGlass(
     layerBlock = layerBlock,
     onDrawSurface = { drawRect(spec.containerColor) }
 )
+
+/**
+ * 自适应亮度着色：按 backdrop 的局部亮度在浅/深底色之间插值，亮背景压深、暗背景提亮。
+ *
+ * 用来替代「一整块固定 alpha 的白/黑底色」——封面、海报这类高饱和背景上，
+ * 固定 40% 白会把玻璃洗成一块白板，固定深色又会在亮页面上显脏。
+ * 需要 AGSL 颜色 uniform（Android 13+），低版本库内自动跳过，退回固定底色。
+ */
+private const val AdaptiveGlassTintShader = """
+uniform shader content;
+layout(color) uniform half4 brightTint;
+layout(color) uniform half4 darkTint;
+
+half4 main(float2 coord) {
+    half4 c = content.eval(coord);
+    float lum = dot(float3(c.rgb), float3(0.2126, 0.7152, 0.0722));
+    float t = smoothstep(0.30, 0.72, lum);
+    half4 tintColor = mix(darkTint, brightTint, half(t));
+    float3 tinted = mix(float3(c.rgb), float3(tintColor.rgb), float(tintColor.a));
+    return half4(half3(tinted), c.a);
+}
+"""
+
+/** 亮背景叠深色、暗背景叠浅色；强度由容器色明暗决定（浅色玻璃压得略重一点） */
+private fun BackdropEffectScope.adaptiveGlassTint(containerColor: Color) {
+    val lightContainer = containerColor.luminance() > 0.5f
+    val brightTint = Color.Black.copy(alpha = if (lightContainer) 0.12f else 0.10f)
+    val darkTint = Color.White.copy(alpha = if (lightContainer) 0.12f else 0.10f)
+    // key 带上明暗分支：库按 key 缓存 shader，不同底色的玻璃不能共用同一份 uniform
+    runtimeShaderEffect(
+        if (lightContainer) "AdaptiveGlassTintLight" else "AdaptiveGlassTintDark",
+        AdaptiveGlassTintShader,
+        "content"
+    ) {
+        setColorUniform("brightTint", brightTint)
+        setColorUniform("darkTint", darkTint)
+    }
+}
