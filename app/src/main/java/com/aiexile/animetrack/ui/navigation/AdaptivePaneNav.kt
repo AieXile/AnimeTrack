@@ -2,8 +2,6 @@ package com.aiexile.animetrack.ui.navigation
 
 import com.aiexile.animetrack.ui.settings.SettingsHighlightBus
 import com.aiexile.animetrack.ui.settings.SettingsHelpScreen
-import com.aiexile.animetrack.ui.settings.DeveloperNotesScreen
-import com.aiexile.animetrack.ui.settings.DeveloperNoteScreen
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -463,14 +461,6 @@ internal fun NavGraphBuilder.sharedDestinations(
             onNavigateWidgetGuide = { onNavigate(Routes.WIDGET_GUIDE) },
             onNavigateFeedback = { onNavigate(Routes.FEEDBACK) }
         )
-    }
-
-    composable(Routes.DEVELOPER_NOTES) {
-        DeveloperNotesScreen(onBack = navigateBack, onOpenNote = { onNavigate(Routes.developerNote(it)) })
-    }
-
-    composable(Routes.DEVELOPER_NOTE) { entry ->
-        DeveloperNoteScreen(noteId = entry.arguments?.getString("noteId"), onBack = navigateBack)
     }
 
     // 隐私政策

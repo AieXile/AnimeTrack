@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,13 +31,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aiexile.animetrack.R
 import com.aiexile.animetrack.data.ChromeStyle
+import com.aiexile.animetrack.data.FabLocation
 import com.aiexile.animetrack.data.NavigationLabelMode
 import com.aiexile.animetrack.data.NavigationStyle
 import com.aiexile.animetrack.data.SettingsRepository
@@ -48,6 +50,7 @@ import com.aiexile.animetrack.ui.components.LiquidGlassKind
 import com.aiexile.animetrack.ui.components.SquircleShape
 import com.aiexile.animetrack.ui.components.advancedHazeEffect
 import com.aiexile.animetrack.ui.components.chrome.LocalAdvancedBlurConfig
+import com.aiexile.animetrack.ui.components.drawLiquidGlass
 import com.aiexile.animetrack.ui.components.liquidGlassSpec
 import com.aiexile.animetrack.ui.icons.AppIcon
 import com.aiexile.animetrack.ui.icons.IconPack
@@ -56,10 +59,6 @@ import com.aiexile.animetrack.ui.theme.ThemePreset
 import com.aiexile.animetrack.ui.theme.availableThemePresets
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.colorControls
-import com.kyant.backdrop.effects.lens
 import com.kyant.shapes.Capsule
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -442,6 +441,9 @@ internal fun MiniPhonePreview(
     chromeStyle: ChromeStyle = ChromeStyle.STANDARD,
     height: Dp = 240.dp,
     modifier: Modifier = Modifier,
+    items: List<BottomNavItem> = previewItems,
+    fabLocation: FabLocation? = null,
+    header: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit = { MiniDefaultContentPreview() }
 ) {
     val advancedBlur = chromeStyle == ChromeStyle.HAZE
@@ -451,28 +453,54 @@ internal fun MiniPhonePreview(
     val glassBackdrop = rememberLayerBackdrop()
     // 液态玻璃规格与真实胶囊同源（Capsule 档），折射按预览高度等比缩小
     val glassSpec = liquidGlassSpec(LiquidGlassKind.Capsule)
+    val fabSpec = liquidGlassSpec(LiquidGlassKind.CapsuleCompanion)
     val glassScale = CapsulePreviewHeight.value / 54f
+    val colors = MaterialTheme.colorScheme
+    val shape = SquircleShape(20.dp)
+    val navFadeHeight = if (navigationStyle == NavigationStyle.BOTTOM) 46.dp else 52.dp
+    val previewFab: @Composable (Modifier) -> Unit = { position ->
+        val glass = when {
+            liquidGlass -> Modifier.drawLiquidGlass(
+                backdrop = glassBackdrop,
+                shape = { CircleShape },
+                spec = fabSpec.copy(
+                    lensRefractionHeight = fabSpec.lensRefractionHeight * glassScale,
+                    lensRefractionAmount = fabSpec.lensRefractionAmount * glassScale
+                )
+            )
+            advancedBlur -> Modifier.then(advancedHazeEffect(hazeState, LocalAdvancedBlurConfig.current, CircleShape))
+                .border(0.5.dp, colors.outlineVariant, CircleShape)
+            else -> Modifier.shadow(2.dp, CircleShape).background(colors.surfaceContainerHigh, CircleShape)
+        }
+        Box(position.size(32.dp).then(glass), contentAlignment = Alignment.Center) {
+            Icon(
+                rememberAppIconPainter(AppIcon.ADD), stringResource(R.string.home_add_anime),
+                Modifier.size(18.dp), tint = colors.onSurface
+            )
+        }
+    }
 
-    Column(
+    Box(
         modifier = modifier
             .height(height)
-            .shadow(6.dp, SquircleShape(20.dp))
-            .clip(SquircleShape(20.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, SquircleShape(20.dp))
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, colors.outlineVariant, shape)
     ) {
         // 内容捕获层：包住顶栏与内容区，玻璃效果开启时登记为采样源，
         // 胶囊（兄弟节点）即可模糊/折射出其内容
         Box(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                .matchParentSize()
                 .then(if (advancedBlur) Modifier.hazeSource(state = hazeState) else Modifier)
                 .then(if (liquidGlass) Modifier.layerBackdrop(glassBackdrop) else Modifier)
+                .background(colors.surface)
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().padding(bottom = navFadeHeight)) {
                 // 顶栏骨架：头像 + 问候语条 + 操作图标
-                Row(
+                if (header != null) {
+                    header()
+                } else Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -513,36 +541,61 @@ internal fun MiniPhonePreview(
             }
         }
 
+        if (fabLocation == FabLocation.TOP_BAR) {
+            previewFab(Modifier.align(Alignment.TopEnd).padding(top = 25.dp, end = 8.dp))
+        } else if (fabLocation == FabLocation.BOTTOM_RIGHT) {
+            previewFab(Modifier.align(Alignment.BottomEnd).padding(bottom = navFadeHeight + 4.dp, end = 8.dp))
+        }
+
         // 底部导航栏：按所选样式与显示模式渲染
         if (navigationStyle == NavigationStyle.BOTTOM) {
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    previewItems.forEachIndexed { index, item ->
-                        MiniNavItem(
-                            item = item,
-                            isSelected = index == 0,
-                            labelMode = labelMode
-                        )
+                    items.forEachIndexed { index, item ->
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            MiniNavItem(item, index == 0, labelMode)
+                        }
                     }
                 }
             }
         } else {
-            // 悬浮胶囊预览：占满预览宽度（只留悬浮边距）并让 Tab 等分排布，
-            // 与真实胶囊「左右 32dp 边距 + 占满剩余宽度」的画法一致；
-            // 高度与图标/文字按真实 54dp 胶囊等比放大到可辨识的尺寸，
-            // 避免内容缩在中间显得局促。
-            // 按玻璃设置渲染（液态玻璃 backdrop 折射 / 高级模糊 haze / 标准实色）
-            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                // 三种玻璃形态共用的 Tab 行：等分宽度、逐项居中
-                val tabRow: @Composable RowScope.() -> Unit = {
-                    previewItems.forEachIndexed { index, item ->
-                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            val capsuleEffect = when {
+                liquidGlass -> Modifier.drawLiquidGlass(
+                    backdrop = glassBackdrop,
+                    shape = { Capsule() },
+                    spec = glassSpec.copy(
+                        lensRefractionHeight = glassSpec.lensRefractionHeight * glassScale,
+                        lensRefractionAmount = glassSpec.lensRefractionAmount * glassScale
+                    )
+                )
+                advancedBlur -> Modifier
+                    .then(advancedHazeEffect(hazeState, LocalAdvancedBlurConfig.current, CircleShape))
+                    .border(0.5.dp, colors.outlineVariant.copy(alpha = 0.4f), CircleShape)
+                else -> Modifier.background(colors.surfaceContainerHigh, CircleShape)
+                    .border(0.5.dp, colors.outlineVariant, CircleShape)
+            }
+            Row(
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    Modifier.weight(1f).height(CapsulePreviewHeight).then(capsuleEffect).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items.forEachIndexed { index, item ->
+                        Box(
+                            modifier = Modifier.weight(1f).height(32.dp)
+                                .background(if (index == 0) colors.onSurface.copy(alpha = 0.10f) else Color.Transparent, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
                             MiniNavItem(
                                 item = item,
                                 isSelected = index == 0,
@@ -551,69 +604,7 @@ internal fun MiniPhonePreview(
                         }
                     }
                 }
-                when {
-                    liquidGlass -> Row(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .fillMaxWidth()
-                            .height(CapsulePreviewHeight)
-                            .drawBackdrop(
-                                backdrop = glassBackdrop,
-                                shape = { Capsule() },
-                                effects = {
-                                    if (glassSpec.saturation != 1f) colorControls(saturation = glassSpec.saturation)
-                                    if (glassSpec.blurRadius > 0.dp) blur(glassSpec.blurRadius.toPx())
-                                    if (glassSpec.lensRefractionHeight > 0.dp) {
-                                        lens(
-                                            glassSpec.lensRefractionHeight.toPx() * glassScale,
-                                            glassSpec.lensRefractionAmount.toPx() * glassScale,
-                                            depthEffect = glassSpec.lensDepthEffect
-                                        )
-                                    }
-                                },
-                                onDrawSurface = { drawRect(glassSpec.containerColor) }
-                            )
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        content = tabRow
-                    )
-                    advancedBlur -> Row(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .fillMaxWidth()
-                            .height(CapsulePreviewHeight)
-                            .then(
-                                advancedHazeEffect(
-                                    hazeState,
-                                    LocalAdvancedBlurConfig.current,
-                                    CircleShape
-                                )
-                            )
-                            .border(
-                                0.5.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                CircleShape
-                            )
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        content = tabRow
-                    )
-                    else -> Surface(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .fillMaxWidth()
-                            .height(CapsulePreviewHeight),
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            content = tabRow
-                        )
-                    }
-                }
+                if (fabLocation == FabLocation.NAV_BAR) previewFab(Modifier)
             }
         }
     }
@@ -646,7 +637,7 @@ private fun MiniNavItem(
                     modifier = Modifier.size(17.dp),
                     tint = tint
                 )
-                Text(text = label, fontSize = 10.sp, color = tint, maxLines = 1)
+                Text(text = label, fontSize = 10.sp, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         NavigationLabelMode.TEXT_ONLY -> {
@@ -655,6 +646,7 @@ private fun MiniNavItem(
                 fontSize = 12.sp,
                 color = tint,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
             )
         }

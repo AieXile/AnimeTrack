@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_show_description">Description for %1$s</string>
+    <string name="developer_note_like">Like</string>
+    <string name="developer_note_unlike">Remove like</string>
     <string name="settings_appearance_interface">Appearance &amp; interface</string>
     <string name="settings_font_language">Fonts &amp; language</string>
     <string name="settings_anime_cards">Anime cards</string>

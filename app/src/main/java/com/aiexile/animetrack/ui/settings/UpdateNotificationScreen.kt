@@ -225,13 +225,13 @@ fun UpdateNotificationScreen(
             item { Spacer(modifier = Modifier.height(4.dp)) }
 
             item {
-                SettingsCheckTile(
+                SettingsSwitchRow(
                     title = stringResource(R.string.update_notif_anime_update),
                     description = stringResource(R.string.update_notif_anime_update_desc),
                     icon = AppIcon.NOTIFICATIONS,
                     checked = enabled,
                     modifier = Modifier.fillMaxWidth().then(rememberHighlightModifier("toggle", highlightKey)),
-                    onChange = { isChecked ->
+                    onCheckedChange = { isChecked ->
                         scope.launch {
                             settingsRepository.setUpdateNotificationEnabled(isChecked)
                             if (isChecked) {

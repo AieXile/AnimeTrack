@@ -3,10 +3,12 @@ package com.aiexile.animetrack.ui.settings
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.foundation.layout.Row
 import com.aiexile.animetrack.ui.components.settings.SettingsOption
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope.SlideDirection
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -42,11 +44,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.aiexile.animetrack.ui.components.SquircleShape
 import com.aiexile.animetrack.ui.components.chrome.AppScaffoldPadding
 import com.aiexile.animetrack.ui.components.settings.SettingsOptionHost
@@ -90,20 +94,36 @@ internal fun SettingsDeck(
                 },
                 modifier = Modifier.widthIn(max = 800.dp).padding(horizontal = 16.dp, vertical = 8.dp)
             )
-            holder.SaveableStateProvider(displayed) {
-                val list = rememberLazyListState()
-                LaunchedEffect(highlightKey, highlightedItem) {
-                    if (displayed == highlightedSection && highlightedItem != null) list.scrollToItem(highlightedItem)
+            AnimatedContent(
+                targetState = displayed,
+                modifier = Modifier.weight(1f).widthIn(max = 800.dp).fillMaxWidth().clipToBounds(),
+                transitionSpec = {
+                    val previous = sections.indexOfFirst { it.id == initialState }
+                    val next = sections.indexOfFirst { it.id == targetState }
+                    val direction = if (next > previous) SlideDirection.Start else SlideDirection.End
+                    slideIntoContainer(direction, animationSpec = tween(260)) togetherWith
+                        slideOutOfContainer(direction, animationSpec = tween(260))
+                },
+                label = "settings section"
+            ) { sectionId ->
+                holder.SaveableStateProvider(sectionId) {
+                    val list = rememberLazyListState()
+                    val isCurrent = sectionId == displayed
+                    LaunchedEffect(isCurrent, highlightedSection, highlightKey, highlightedItem) {
+                        if (isCurrent && sectionId == highlightedSection && highlightedItem != null) {
+                            list.scrollToItem(highlightedItem)
+                        }
+                    }
+                    LazyColumn(
+                        state = list,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp, end = 16.dp, top = 8.dp,
+                            bottom = chrome.content.calculateBottomPadding() + 20.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) { content(sectionId, list) }
                 }
-                LazyColumn(
-                    state = list,
-                    modifier = Modifier.weight(1f).widthIn(max = 800.dp).fillMaxWidth(),
-                    contentPadding = PaddingValues(
-                        start = 16.dp, end = 16.dp, top = 8.dp,
-                        bottom = chrome.content.calculateBottomPadding() + 20.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) { content(displayed, list) }
             }
         }
     }
@@ -133,10 +153,7 @@ private fun DeckTabs(
             sections.forEach { section ->
                 val active = selected == section.id
                 val colors = MaterialTheme.colorScheme
-                val background by animateColorAsState(
-                    if (active) colors.primary else colors.surfaceContainerLow,
-                    label = "settings section"
-                )
+                val background = if (active) colors.primary else colors.surfaceContainerLow
                 val color = if (active) colors.onPrimary else colors.onSurfaceVariant
                 val shape = SquircleShape(16.dp)
                 Column(
@@ -165,17 +182,22 @@ private fun DeckTabs(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingsTileGrid(preferredColumns: Int, content: @Composable (Modifier) -> Unit) {
+internal fun SettingsTileGrid(
+    preferredColumns: Int,
+    minimumCellWidth: Dp = 88.dp,
+    spacing: Dp = 8.dp,
+    content: @Composable (Modifier) -> Unit
+) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val minimumColumn = 88.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val columns = ((maxWidth + 8.dp) / (minimumColumn + 8.dp)).toInt().coerceIn(1, preferredColumns)
+        val minimumColumn = minimumCellWidth * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val columns = ((maxWidth + spacing) / (minimumColumn + spacing)).toInt().coerceIn(1, preferredColumns)
         val width = with(LocalDensity.current) {
-            ((constraints.maxWidth - 8.dp.roundToPx() * (columns - 1)) / columns).toDp()
+            ((constraints.maxWidth - spacing.roundToPx() * (columns - 1)) / columns).toDp()
         }
         FlowRow(
             maxItemsInEachRow = columns,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            verticalArrangement = Arrangement.spacedBy(spacing)
         ) { content(Modifier.width(width).fillMaxRowHeight()) }
     }
 }
@@ -193,42 +215,27 @@ internal fun SettingsCheckTile(
     val colors = MaterialTheme.colorScheme
     val shape = SquircleShape(18.dp)
     val selected = checked && enabled
-    val indicator by animateColorAsState(
-        if (selected) colors.primary else Color.Transparent,
-        label = "settings indicator"
-    )
     val ink = when {
         !enabled -> colors.onSurfaceVariant.copy(alpha = 0.55f)
+        selected -> colors.onPrimaryContainer
         else -> colors.onSurface
     }
-    Column(
+    SettingsTileLabel(
+        title = title,
+        icon = icon,
+        color = ink,
+        description = description,
         modifier = Modifier.clip(shape)
-            .background(colors.surface)
+            .background(if (selected) colors.primaryContainer else colors.surface)
             .then(modifier)
-            .border(1.dp, colors.outlineVariant, shape)
+            .border(
+                if (selected) 1.5.dp else 1.dp,
+                if (selected) colors.primary else colors.outlineVariant,
+                shape
+            )
             .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-            .heightIn(min = 84.dp)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Box(Modifier.fillMaxWidth()) {
-            Icon(rememberAppIconPainter(icon), null, Modifier.size(22.dp), tint = ink)
-            Box(
-                Modifier.align(Alignment.CenterEnd).size(18.dp)
-                    .clip(SquircleShape(9.dp))
-                    .background(indicator)
-                    .border(1.dp, if (selected) colors.primary else colors.outline, SquircleShape(9.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (checked) Icon(
-                    rememberAppIconPainter(AppIcon.CHECK), null, Modifier.size(13.dp),
-                    tint = if (selected) colors.onPrimary else ink
-                )
-            }
-        }
-        Text(title, style = MaterialTheme.typography.titleSmall, color = ink)
-        if (description != null) Text(description, style = MaterialTheme.typography.bodySmall, color = ink)
-    }
+            .heightIn(min = 64.dp)
+    )
 }
 
 @Composable
@@ -248,22 +255,29 @@ internal fun <T> SettingsInlineChoices(
                 active -> colors.onPrimary
                 else -> colors.onSurface
             }
-            Row(
+            Box(
                 modifier = Modifier.fillMaxWidth().clip(shape)
                     .background(if (active) colors.primary else colors.surface)
                     .border(1.dp, if (active) colors.primary else Color.Transparent, shape)
                     .selectable(active, enabled = option.enabled, role = Role.RadioButton) { onSelect(option.value) }
-                    .heightIn(min = 48.dp).padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .heightIn(min = 48.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(option.label, color = foreground, style = MaterialTheme.typography.titleSmall)
-                    option.supportingText?.let {
-                        Text(it, color = foreground, style = MaterialTheme.typography.bodySmall)
-                    }
+                Text(
+                    option.label,
+                    modifier = Modifier.padding(horizontal = 32.dp, vertical = 10.dp),
+                    color = foreground,
+                    style = MaterialTheme.typography.titleSmall,
+                    textAlign = TextAlign.Center
+                )
+                option.supportingText?.let {
+                    SettingsDescriptionButton(
+                        title = option.label,
+                        description = it,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(2.dp),
+                        tint = foreground
+                    )
                 }
-                if (active) Icon(rememberAppIconPainter(AppIcon.CHECK), null, Modifier.size(20.dp), tint = foreground)
             }
         }
     }
@@ -277,6 +291,7 @@ internal fun <T> SettingsCompactChoices(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
+    val reserveHintSpace = options.any { it.supportingText != null }
     Column(modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SettingsTileGrid(options.size) { tile ->
             options.forEach { option ->
@@ -288,19 +303,17 @@ internal fun <T> SettingsCompactChoices(
                     active -> colors.onPrimary
                     else -> colors.onSurface
                 }
-                Box(
+                SettingsTileLabel(
+                    title = option.label,
+                    color = ink,
+                    description = option.supportingText,
+                    reserveHintSpace = reserveHintSpace,
                     modifier = tile.clip(shape).background(fill)
                         .border(1.dp, if (active) colors.primary else colors.outlineVariant, shape)
                         .selectable(active, enabled = option.enabled, role = Role.RadioButton) { onSelect(option.value) }
-                        .heightIn(min = 48.dp).padding(horizontal = 6.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(option.label, style = MaterialTheme.typography.labelLarge, color = ink, textAlign = TextAlign.Center)
-                }
+                        .heightIn(min = 48.dp)
+                )
             }
-        }
-        options.firstOrNull { it.value == selected }?.supportingText?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
     }
 }

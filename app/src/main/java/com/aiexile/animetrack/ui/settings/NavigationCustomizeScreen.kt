@@ -86,6 +86,7 @@ fun NavigationCustomizeScreen(
     val greetingEffectStyle by settingsRepository.greetingEffectStyle
         .collectAsStateWithLifecycle(settingsRepository.cachedGreetingEffectStyle())
     val customGreeting by settingsRepository.customGreeting.collectAsStateWithLifecycle("")
+    val showSearchButton by settingsRepository.showSearchButton.collectAsStateWithLifecycle(true)
 
     val highlightKey = rememberSettingsHighlight(Routes.NAVIGATION_CUSTOMIZE)
     val highlightedSection = when (highlightKey) {
@@ -121,7 +122,10 @@ fun NavigationCustomizeScreen(
                         fab = fabLocation,
                         showFavorites = showFavorites,
                         showTimeline = showTimeline,
-                        showSchedule = showSchedule
+                        showSchedule = showSchedule,
+                        chromeStyle = chromeStyle,
+                        greeting = customGreeting,
+                        showSearch = showSearchButton
                     )
                     "top" -> TopBarSettingsPreview(
                         hideOnScroll = hideTopBarOnScroll,
@@ -129,7 +133,9 @@ fun NavigationCustomizeScreen(
                         followGlass = topBarGlassTheme,
                         adaptiveTint = topBarAdaptiveTint,
                         statusBar = statusBarMode,
-                        style = chromeStyle
+                        style = chromeStyle,
+                        greeting = customGreeting,
+                        showSearch = showSearchButton
                     )
                     "welcome" -> GreetingSettingsPreview(customGreeting, greetingEffectStyle)
                 }
@@ -268,12 +274,13 @@ fun NavigationCustomizeScreen(
                                 animationSpec = androidx.compose.animation.core.tween(200)
                             )
                         ) {
-                            SettingsCheckTile(
+                            SettingsSwitchRow(
                                 icon = AppIcon.BRIGHTNESS_HIGH,
                                 title = stringResource(R.string.nav_custom_topbar_adaptive_tint),
                                 description = stringResource(R.string.nav_custom_topbar_adaptive_tint_desc),
                                 checked = topBarAdaptiveTint,
-                                onChange = {
+                                showDescription = true,
+                                onCheckedChange = {
                                     scope.launch { settingsRepository.setTopBarAdaptiveTintEnabled(it) }
                                 },
                                 modifier = rememberHighlightModifier("topbar_adaptive_tint", highlightKey)

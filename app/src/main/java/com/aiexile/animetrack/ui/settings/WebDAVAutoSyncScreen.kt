@@ -56,12 +56,12 @@ fun WebDAVAutoSyncScreen(
             )
         ) { _, _ ->
                     item {
-                        SettingsCheckTile(
+                        SettingsSwitchRow(
                             title = stringResource(R.string.webdav_auto_enable),
                             description = stringResource(R.string.webdav_auto_enable_desc),
                             icon = AppIcon.SYNC,
                             checked = autoSyncEnabled,
-                            onChange = { scope.launch { settingsRepository.setWebdavAutoSyncEnabled(it) } }
+                            onCheckedChange = { scope.launch { settingsRepository.setWebdavAutoSyncEnabled(it) } }
                         )
                     }
                     item {
@@ -109,17 +109,18 @@ fun WebDAVAutoSyncScreen(
                 item {
                     SettingsGroup(
                         title = stringResource(R.string.webdav_auto_strategy_section),
-                        subtitle = if (autoSyncEnabled) null else stringResource(R.string.webdav_auto_enable_first)
+                        subtitle = if (autoSyncEnabled) null else stringResource(R.string.webdav_auto_enable_first),
+                        container = false
                     ) {
-                        SettingsCheckTile(
+                        SettingsSwitchRow(
                             title = stringResource(R.string.webdav_auto_wifi_only),
                             description = stringResource(R.string.webdav_auto_wifi_only_desc),
                             icon = AppIcon.CLOUD,
                             checked = wifiOnly,
                             enabled = autoSyncEnabled,
-                            onChange = { scope.launch { settingsRepository.setWebdavAutoSyncWifiOnly(it) } }
+                            onCheckedChange = { scope.launch { settingsRepository.setWebdavAutoSyncWifiOnly(it) } }
                         )
-                        SettingsCheckTile(
+                        SettingsSwitchRow(
                             title = stringResource(R.string.webdav_auto_custom_strategy),
                             description = stringResource(
                                 if (useCustomStrategy) R.string.webdav_auto_custom_strategy_on
@@ -128,7 +129,7 @@ fun WebDAVAutoSyncScreen(
                             icon = AppIcon.TUNE,
                             checked = useCustomStrategy,
                             enabled = autoSyncEnabled,
-                            onChange = { scope.launch { settingsRepository.setWebdavAutoSyncUseCustomStrategy(it) } }
+                            onCheckedChange = { scope.launch { settingsRepository.setWebdavAutoSyncUseCustomStrategy(it) } }
                         )
                         if (useCustomStrategy && autoSyncEnabled) {
                             SettingsSectionHeading(stringResource(R.string.webdav_auto_backup_format))

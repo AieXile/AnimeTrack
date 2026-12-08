@@ -191,7 +191,7 @@ fun DataManageScreen(
                         icon = AppIcon.CLOUD_UPLOAD,
                         onClick = onNavigateWebDAV,
                         modifier = rememberHighlightModifier("webdav", highlightKey),
-                        compact = false
+                        descriptionAsHint = true
                     )
                     SettingsGroup(title = stringResource(R.string.data_manage_import_export)) {
                         SettingsTileGrid(2) { tile ->
@@ -201,7 +201,8 @@ fun DataManageScreen(
                             icon = AppIcon.FILE_OPEN,
                             onClick = { showImportGuide = true },
                             modifier = tile.then(rememberHighlightModifier("import", highlightKey)),
-                            compact = true
+                            compact = true,
+                            descriptionAsHint = true
                         )
                         SettingsActionCard(
                             title = stringResource(R.string.data_manage_export_data),
@@ -209,7 +210,8 @@ fun DataManageScreen(
                             icon = AppIcon.FILE_DOWNLOAD,
                             onClick = { viewModel.prepareExport() },
                             modifier = tile.then(rememberHighlightModifier("export", highlightKey)),
-                            compact = true
+                            compact = true,
+                            descriptionAsHint = true
                         )
                     }
                 }
@@ -221,7 +223,8 @@ fun DataManageScreen(
                         icon = AppIcon.SYNC,
                         onClick = { viewModel.backfillMissingInfo() },
                         modifier = tile.then(rememberHighlightModifier("backfill", highlightKey)),
-                        compact = true
+                        compact = true,
+                        descriptionAsHint = true
                     )
                     SettingsActionCard(
                         title = stringResource(R.string.duplicate_cleanup_title),
@@ -229,7 +232,8 @@ fun DataManageScreen(
                         icon = AppIcon.DELETE,
                         onClick = { showDuplicateCleanup = true },
                         modifier = tile.then(rememberHighlightModifier("duplicate_cleanup", highlightKey)),
-                        compact = true
+                        compact = true,
+                        descriptionAsHint = true
                     )
                 }
             }

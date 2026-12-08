@@ -1,6 +1,6 @@
 package com.aiexile.animetrack.ui.player.settings
 
-import com.aiexile.animetrack.ui.settings.SettingsToggleCard
+import com.aiexile.animetrack.ui.settings.SettingsSwitchRow
 import com.aiexile.animetrack.ui.components.settings.SettingsOptionRow
 import kotlinx.coroutines.CoroutineScope
 import com.aiexile.animetrack.ui.icons.AppIcon
@@ -54,7 +54,7 @@ internal fun DetailPlaybackSettings(
     )
 
     SettingsGroup(title = stringResource(R.string.features_external_player)) {
-        SettingsToggleCard(
+        SettingsSwitchRow(
             icon = AppIcon.PLAY_CIRCLE,
             title = stringResource(R.string.features_external_player_visible),
             description = stringResource(R.string.features_external_player_visible_desc),

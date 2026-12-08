@@ -150,14 +150,15 @@ fun BangumiProxyScreen(
                     item {
                         SettingsGroup(
                             title = stringResource(R.string.bangumi_mirror_group),
-                            modifier = rememberHighlightModifier("mirror", highlightKey)
+                            modifier = rememberHighlightModifier("mirror", highlightKey),
+                            container = false
                         ) {
-                            SettingsCheckTile(
+                            SettingsSwitchRow(
                                 icon = AppIcon.CLOUD_DOWNLOAD,
                                 title = stringResource(R.string.bangumi_mirror_enable),
                                 description = stringResource(R.string.bangumi_mirror_desc),
                                 checked = mirrorEnabled,
-                                onChange = { scope.launch { settingsRepository.setBangumiMirrorEnabled(it) } }
+                                onCheckedChange = { scope.launch { settingsRepository.setBangumiMirrorEnabled(it) } }
                             )
                         }
                     }
@@ -175,8 +176,8 @@ fun BangumiProxyScreen(
                                         showBangumiHostDialog = true
                                     }
                                 )
-                                SettingsCheckTile(
-                                icon = AppIcon.LINK,
+                                SettingsSwitchRow(
+                                    icon = AppIcon.LINK,
                                     title = stringResource(R.string.bangumi_proxy_enable_reverse),
                                     description = if (proxyHost.isBlank()) {
                                         stringResource(R.string.bangumi_proxy_set_address_first)
@@ -184,7 +185,7 @@ fun BangumiProxyScreen(
                                         stringResource(R.string.bangumi_proxy_reverse_desc, proxyHost)
                                     },
                                     checked = proxyEnabled,
-                                    onChange = { scope.launch { settingsRepository.setBangumiProxyEnabled(it) } }
+                                    onCheckedChange = { scope.launch { settingsRepository.setBangumiProxyEnabled(it) } }
                                 )
                             }
                         }
@@ -197,8 +198,8 @@ fun BangumiProxyScreen(
                             modifier = rememberHighlightModifier("http_proxy", highlightKey)
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                SettingsCheckTile(
-                                icon = AppIcon.TUNE,
+                                SettingsSwitchRow(
+                                    icon = AppIcon.TUNE,
                                     title = stringResource(R.string.bangumi_proxy_enable_http),
                                     description = if (httpProxyHost.isBlank() || httpProxyPort !in 1..65535) {
                                         stringResource(R.string.bangumi_proxy_set_address_first)
@@ -206,7 +207,7 @@ fun BangumiProxyScreen(
                                         stringResource(R.string.bangumi_proxy_http_desc, "${httpProxyHost}:${httpProxyPort}")
                                     },
                                     checked = httpProxyEnabled,
-                                    onChange = { scope.launch { settingsRepository.setHttpProxyEnabled(it) } }
+                                    onCheckedChange = { scope.launch { settingsRepository.setHttpProxyEnabled(it) } }
                                 )
 
 

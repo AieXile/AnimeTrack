@@ -162,12 +162,12 @@ fun LoginScreen(
                 )
             }
             item {
-                SettingsCheckTile(
+                SettingsSwitchRow(
                     title = stringResource(R.string.login_screen_hide_avatar),
                     description = stringResource(R.string.login_screen_hide_avatar_desc),
                     icon = AppIcon.ACCOUNT_CIRCLE,
                     checked = hideAvatar,
-                    onChange = { scope.launch { settingsRepository?.setHideBangumiAvatar(it) } },
+                    onCheckedChange = { scope.launch { settingsRepository?.setHideBangumiAvatar(it) } },
                     modifier = Modifier.fillMaxWidth().then(rememberHighlightModifier("hide_avatar", highlightKey))
                 )
             }

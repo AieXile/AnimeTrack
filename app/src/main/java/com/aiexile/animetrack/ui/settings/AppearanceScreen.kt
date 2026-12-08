@@ -56,7 +56,6 @@ import com.aiexile.animetrack.data.ChromeStyle
 import com.aiexile.animetrack.data.SettingsRepository
 import com.aiexile.animetrack.model.DarkStyle
 import com.aiexile.animetrack.model.ThemeMode
-import com.aiexile.animetrack.ui.components.AppSwitch
 import com.aiexile.animetrack.ui.components.GlassEffectPreviewCard
 import com.aiexile.animetrack.ui.components.GlassEffectPreviewContent
 import com.aiexile.animetrack.ui.components.IconPackPreviewCard
@@ -298,36 +297,19 @@ fun AppearanceScreen(
                                     animationSpec = androidx.compose.animation.core.tween(200)
                                 ) + fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
                             ) {
-                                Row(
+                                SettingsSwitchRow(
+                                    title = stringResource(R.string.nav_custom_liquid_glass_backdrop_blur),
+                                    description = stringResource(R.string.nav_custom_liquid_glass_backdrop_blur_desc),
                                     modifier = Modifier
-                                        .fillMaxWidth()
                                         .then(rememberHighlightModifier("liquid_glass_backdrop_blur", highlightKey))
                                         .padding(top = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.nav_custom_liquid_glass_backdrop_blur),
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = stringResource(R.string.nav_custom_liquid_glass_backdrop_blur_desc),
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    AppSwitch(
-                                        checked = capsuleLiquidGlassBackdropBlur,
-                                        onCheckedChange = {
-                                            scope.launch {
-                                                settingsRepository.setCapsuleLiquidGlassBackdropBlurEnabled(it)
-                                            }
+                                    checked = capsuleLiquidGlassBackdropBlur,
+                                    onCheckedChange = {
+                                        scope.launch {
+                                            settingsRepository.setCapsuleLiquidGlassBackdropBlurEnabled(it)
                                         }
-                                    )
-                                }
+                                    }
+                                )
                             }
                             // 低版本设备不支持实时模糊：档位由 MainActivity 降级为标准
                             if (!blurSupported) {

@@ -6,7 +6,7 @@ import androidx.compose.material3.Surface
 import com.aiexile.animetrack.ui.settings.SettingsDeck
 import com.aiexile.animetrack.ui.settings.SettingsSection
 import com.aiexile.animetrack.ui.settings.SettingsGroup
-import com.aiexile.animetrack.ui.settings.SettingsCheckTile
+import com.aiexile.animetrack.ui.settings.SettingsSwitchRow
 import com.aiexile.animetrack.ui.icons.AppIcon
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -203,16 +203,16 @@ fun PlayerWebDavConfigScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                            SettingsCheckTile(
-                                title = stringResource(R.string.player_webdav_trust_all_certs),
-                                description = stringResource(R.string.player_webdav_trust_all_certs_desc),
-                                icon = AppIcon.LOCK,
-                                checked = trustDraft ?: trustAllCerts,
-                                onChange = { enabled ->
-                                    resetProbe()
-                                    trustDraft = enabled
-                                }
-                            )
+                        SettingsSwitchRow(
+                            title = stringResource(R.string.player_webdav_trust_all_certs),
+                            description = stringResource(R.string.player_webdav_trust_all_certs_desc),
+                            icon = AppIcon.LOCK,
+                            checked = trustDraft ?: trustAllCerts,
+                            onCheckedChange = { enabled ->
+                                resetProbe()
+                                trustDraft = enabled
+                            }
+                        )
                         OutlinedButton(
                             onClick = { if (probeJob == null) testConnection() else resetProbe() },
                             enabled = !saving,

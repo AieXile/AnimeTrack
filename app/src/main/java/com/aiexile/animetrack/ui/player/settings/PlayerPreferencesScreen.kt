@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Icon
 import com.aiexile.animetrack.ui.icons.rememberAppIconPainter
 import com.aiexile.animetrack.ui.settings.SettingsPreviewWindow
-import com.aiexile.animetrack.ui.settings.SettingsToggleCard
+import com.aiexile.animetrack.ui.settings.SettingsSwitchRow
 import kotlinx.coroutines.CoroutineScope
 import com.aiexile.animetrack.ui.settings.rememberHighlightModifier
 import androidx.compose.foundation.layout.Box
@@ -15,12 +15,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
 import com.aiexile.animetrack.ui.settings.SettingsTileGrid
+import com.aiexile.animetrack.ui.settings.SettingsDescriptionButton
 import com.aiexile.animetrack.ui.settings.SettingsCheckTile
 import com.aiexile.animetrack.ui.settings.SettingsSectionHeading
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -73,7 +73,7 @@ internal fun PlayerPreferencePanel(
     when (section) {
         "speed" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             PlaybackPreferencesPreview(defaultSpeed, longPressSpeed, rememberPosition, autoPlayNext, updateProgressOnComplete)
-            SettingsGroup(title = stringResource(R.string.settings_player_speed)) {
+            SettingsGroup(title = stringResource(R.string.settings_player_speed), container = false) {
                 SpeedChoices(
                     title = stringResource(R.string.player_settings_default_speed),
                     options = DefaultSpeedOptions,
@@ -120,8 +120,8 @@ internal fun PlayerPreferencePanel(
                 )
             }
         }
-        "progress" -> SettingsGroup(title = stringResource(R.string.settings_player_continuity)) {
-            SettingsToggleCard(
+        "progress" -> SettingsGroup(title = stringResource(R.string.settings_player_continuity), container = false) {
+            SettingsSwitchRow(
                 modifier = rememberHighlightModifier("remember_position", highlightKey),
                 icon = AppIcon.BOOKMARKS,
                 title = stringResource(R.string.player_settings_remember_position),
@@ -132,7 +132,7 @@ internal fun PlayerPreferencePanel(
                 }
             )
 
-            SettingsToggleCard(
+            SettingsSwitchRow(
                 modifier = rememberHighlightModifier("auto_next", highlightKey),
                 icon = AppIcon.SKIP_NEXT,
                 title = stringResource(R.string.player_settings_auto_play_next),
@@ -143,7 +143,7 @@ internal fun PlayerPreferencePanel(
                 }
             )
 
-            SettingsToggleCard(
+            SettingsSwitchRow(
                 modifier = rememberHighlightModifier("update_progress", highlightKey),
                 icon = AppIcon.SYNC,
                 title = stringResource(R.string.player_settings_update_progress),
@@ -166,32 +166,33 @@ private fun SpeedChoices(
     description: String? = null,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        if (description != null) {
-            Text(description, style = MaterialTheme.typography.bodyMedium)
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            if (description != null) SettingsDescriptionButton(title, description)
         }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            options.forEach { option ->
-                val isSelected = selected == option
-                val colors = MaterialTheme.colorScheme
-                val shape = SquircleShape(12.dp)
-                Text(
-                    text = option.toString() + "x",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (isSelected) colors.onPrimary else colors.onSurface,
-                    modifier = Modifier
-                        .clip(shape)
-                        .background(if (isSelected) colors.primary else colors.surface)
-                        .border(2.dp, if (isSelected) colors.primary else Color.Transparent, shape)
-                        .selectable(isSelected, role = Role.RadioButton) { onSelect(option) }
-                        .defaultMinSize(minHeight = 48.dp)
-                        .padding(horizontal = 12.dp, vertical = 14.dp)
-                )
+        Box(Modifier.fillMaxWidth().selectableGroup()) {
+            SettingsTileGrid(preferredColumns = (options.size + 1) / 2, minimumCellWidth = 60.dp) { tile ->
+                options.forEach { option ->
+                    val active = selected == option
+                    val shape = SquircleShape(12.dp)
+                    Box(
+                        modifier = tile.clip(shape)
+                            .background(if (active) colors.primaryContainer else colors.surfaceContainerLow)
+                            .border(1.dp, if (active) colors.primary else colors.outlineVariant, shape)
+                            .selectable(active, role = Role.RadioButton) { onSelect(option) }
+                            .defaultMinSize(minHeight = 48.dp).padding(horizontal = 4.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${option}×",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (active) colors.onPrimaryContainer else colors.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
         }
     }

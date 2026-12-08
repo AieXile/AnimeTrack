@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="settings_show_description">查看%1$s的說明</string>
+    <string name="developer_note_like">按讚</string>
+    <string name="developer_note_unlike">取消按讚</string>
     <string name="settings_appearance_interface">外觀與介面</string>
     <string name="settings_font_language">字型與語言</string>
     <string name="settings_anime_cards">番劇卡片</string>

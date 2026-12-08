@@ -37,9 +37,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aiexile.animetrack.R
+import com.aiexile.animetrack.data.DeveloperNoteReactions
+import com.aiexile.animetrack.ui.icons.AppIcon
 import com.aiexile.animetrack.ui.navigation.Routes
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -70,30 +76,39 @@ class SettingsOrganizationTest {
         assertTrue(notesNode.fetchSemanticsNode().boundsInRoot.center.x < aboutNode.fetchSemanticsNode().boundsInRoot.center.x)
 
         notesNode.performClick()
-        compose.runOnIdle { assertEquals(Routes.DEVELOPER_NOTES, openedRoute) }
+        compose.onNodeWithText(text(R.string.developer_notes_subtitle)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(text(R.string.common_close)).performClick()
+        compose.onNodeWithText(text(R.string.developer_notes_subtitle)).assertDoesNotExist()
         aboutNode.performClick()
         compose.runOnIdle { assertEquals(Routes.ABOUT, openedRoute) }
     }
 
     @Test
-    fun developerNoteOpensAndReturnsToList() {
+    fun developerNoteCanBeLikedAndReturnsToListBeforeClosing() {
+        val reactions = object : DeveloperNoteReactions {
+            override val likedNoteIds = MutableStateFlow(emptySet<String>())
+
+            override suspend fun setLiked(noteId: String, liked: Boolean) {
+                likedNoteIds.value = if (liked) likedNoteIds.value + noteId else likedNoteIds.value - noteId
+            }
+        }
         compose.setContent {
-            var noteId by remember { mutableStateOf<String?>(null) }
+            var open by remember { mutableStateOf(true) }
             MaterialTheme {
-                val selected = noteId
-                if (selected == null) {
-                    DeveloperNotesScreen(onBack = {}, onOpenNote = { noteId = it })
-                } else {
-                    DeveloperNoteScreen(noteId = selected, onBack = { noteId = null })
-                }
+                if (open) DeveloperNotesSheet(reactions, onDismiss = { open = false })
             }
         }
 
         compose.onNodeWithText(text(R.string.developer_note_playback_title)).performClick()
         compose.onNodeWithText(text(R.string.developer_note_source_1_0)).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.developer_note_playback_body)).assertExists()
+        compose.onNodeWithContentDescription(text(R.string.developer_note_like)).performClick()
+        compose.onNodeWithContentDescription(text(R.string.developer_note_unlike)).assertExists()
+        compose.runOnIdle { assertEquals(setOf("playback-1-0"), reactions.likedNoteIds.value) }
         compose.onNodeWithContentDescription(text(R.string.common_back)).performClick()
         compose.onNodeWithText(text(R.string.developer_note_playback_title)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(text(R.string.common_close)).performClick()
+        compose.onNodeWithText(text(R.string.developer_note_playback_title)).assertDoesNotExist()
     }
 
     @Test
@@ -184,6 +199,17 @@ class SettingsOrganizationTest {
 
         assertSameRow(R.string.data_manage_import_markdown, R.string.data_manage_export_data)
         assertSameRow(R.string.data_manage_backfill_info, R.string.duplicate_cleanup_title)
+        val importTitle = text(R.string.data_manage_import_markdown)
+        val description = text(R.string.data_manage_import_markdown_subtitle)
+        val hintLabel = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.settings_show_description, importTitle)
+        val card = compose.onNodeWithText(importTitle).fetchSemanticsNode().boundsInRoot
+        val hint = compose.onNodeWithContentDescription(hintLabel)
+        val corner = hint.fetchSemanticsNode().boundsInRoot
+        assertTrue(corner.center.x > card.center.x && corner.center.y < card.center.y)
+        compose.onNodeWithText(description).assertDoesNotExist()
+        hint.performClick()
+        compose.onNodeWithText(description).assertIsDisplayed()
     }
 
     @Test
@@ -201,6 +227,38 @@ class SettingsOrganizationTest {
         assertSameRow(R.string.settings_short_schedule, R.string.settings_short_broadcast)
         compose.onNodeWithText(text(R.string.features_today_update_reminder)).assertExists()
         compose.onNodeWithText(text(R.string.settings_preview_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun compactTileDescriptionOpensByClickAndLongPressWithoutToggling() {
+        var changes = 0
+        val title = text(R.string.features_today_update_reminder)
+        val description = text(R.string.features_today_update_reminder_desc)
+        val label = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.settings_show_description, title)
+        compose.setContent {
+            MaterialTheme {
+                SettingsTileGrid(2) { tile ->
+                    SettingsCheckTile(
+                        title = title,
+                        icon = AppIcon.CALENDAR_CLOCK,
+                        checked = true,
+                        onChange = { changes++ },
+                        modifier = tile,
+                        description = description
+                    )
+                }
+            }
+        }
+        val hint = compose.onNodeWithContentDescription(label)
+        compose.onNodeWithText(description).assertDoesNotExist()
+        hint.performClick()
+        compose.onNodeWithText(description).assertIsDisplayed()
+        pressBack()
+        compose.onNodeWithText(description).assertDoesNotExist()
+        hint.performTouchInput { longClick() }
+        compose.onNodeWithText(description).assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, changes) }
     }
 
     @Test

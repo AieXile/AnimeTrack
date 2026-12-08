@@ -20,8 +20,6 @@ object Routes {
     const val ABOUT = "about"
     const val SETTINGS_HELP = "settingsHelp"
     const val DEVELOPER_NOTES = "developerNotes"
-    const val DEVELOPER_NOTE = "developerNote/{noteId}"
-    fun developerNote(noteId: String) = "developerNote/$noteId"
     const val NAVIGATION_CUSTOMIZE = "navigationCustomize"
     const val APPEARANCE = "appearance"
     const val FEATURES = "features"
@@ -210,7 +208,7 @@ object Routes {
 
     /** 设置子页面路由集合（用于动画判断） */
     val settingsSubRoutes = setOf(
-        ABOUT, SETTINGS_HELP, DEVELOPER_NOTES, DEVELOPER_NOTE, NAVIGATION_CUSTOMIZE, APPEARANCE, FEATURES,
+        ABOUT, SETTINGS_HELP, NAVIGATION_CUSTOMIZE, APPEARANCE, FEATURES,
         DATA_MANAGE, WEBDAV_SYNC, WEBDAV_AUTO_SYNC,
         LOGIN, BILIBILI_LOGIN, BANGUMI_LOGIN, BANGUMI_ACCOUNT,
         DEVELOPER, UPDATE_NOTIFICATION, WIDGET_GUIDE, DAILY_BROADCAST,
@@ -232,7 +230,7 @@ object Routes {
      * 匹配时需比较首段路由名（见 [isPaneRoute]）。
      */
     val paneRoutes = setOf(
-        ANIME_DETAIL, ABOUT, SETTINGS_HELP, DEVELOPER_NOTES, DEVELOPER_NOTE, NAVIGATION_CUSTOMIZE, APPEARANCE, FEATURES,
+        ANIME_DETAIL, ABOUT, SETTINGS_HELP, NAVIGATION_CUSTOMIZE, APPEARANCE, FEATURES,
         DATA_MANAGE, WEBDAV_SYNC, WEBDAV_AUTO_SYNC,
         LOGIN, BILIBILI_LOGIN, BANGUMI_LOGIN, BANGUMI_ACCOUNT,
         DEVELOPER, UPDATE_NOTIFICATION, WIDGET_GUIDE, DAILY_BROADCAST, PLAYER_SETTINGS, PLAYER_PREFERENCES,
@@ -260,7 +258,6 @@ object Routes {
         FEATURES to UPDATE_NOTIFICATION,
         SETTINGS_HELP to WIDGET_GUIDE,
         SETTINGS_HELP to FEEDBACK,
-        DEVELOPER_NOTES to DEVELOPER_NOTE,
         DATA_MANAGE to WEBDAV_SYNC,
         WEBDAV_SYNC to WEBDAV_AUTO_SYNC,
         LOGIN to BILIBILI_LOGIN,

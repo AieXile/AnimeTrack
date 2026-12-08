@@ -47,8 +47,8 @@ internal fun SettingsHelpScreen(
                 icon = AppIcon.FEEDBACK,
                 onClick = onNavigateFeedback
             )
-            SettingsGroup(title = stringResource(R.string.features_help_improve)) {
-                SettingsToggleCard(
+            SettingsGroup(title = stringResource(R.string.features_help_improve), container = false) {
+                SettingsSwitchRow(
                     title = stringResource(R.string.features_crash_report),
                     description = stringResource(R.string.features_crash_report_desc),
                     checked = crashReportEnabled,

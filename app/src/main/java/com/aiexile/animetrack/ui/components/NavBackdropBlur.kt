@@ -7,18 +7,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawPlainBackdrop
+import com.kyant.backdrop.effects.blur
 import dev.chrisbanes.haze.HazeState
 
-/** 屏幕内可见的模糊区高度：底部 24dp 边距 + 接近胶囊顶部（78dp），顶部为渐隐区 */
+/** 高级模糊档在胶囊周围的磨砂区域。 */
 private val NavBackdropBlurVisibleHeight = 72.dp
 
 /** 上边缘渐隐区间占比：0.3 × 72dp ≈ 21.6dp 内由无模糊过渡到满强度（沿用重构前参数） */
 private const val NavBackdropBlurFadeFraction = 0.3f
 
-/** 导航栏磨砂层：顶部 0→满强度，其余高度满强度；两种材质共用同一过渡带参数 */
+/** 高级模糊档的顶部渐隐范围。 */
 private val NavBackdropBlurSpan = ProgressiveBlurSpan(
     startFraction = 0f,
     endFraction = NavBackdropBlurFadeFraction,
@@ -41,18 +49,33 @@ internal fun LiquidGlassNavBackdropBlur(
     backdrop: Backdrop,
     modifier: Modifier = Modifier
 ) {
-    // 淡底色与胶囊/状态栏玻璃条同源（LiquidGlassKind.Scrim），仅低一档 alpha：
-    // 提升磨砂区域实感，避免纯模糊在亮色内容下发透
     val scrimSpec = liquidGlassSpec(LiquidGlassKind.Scrim)
-    NavBackdropBlurFrame(
-        tint = scrimSpec.containerColor,
-        modifier = modifier
+    Box(
+        modifier.fillMaxWidth().height(96.dp)
+            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .drawWithCache {
+                // 过渡段两端放缓，磨砂与底色使用同一张遮罩。
+                val mask = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0f),
+                    0.12f to Color.White.copy(alpha = 0.12f),
+                    0.24f to Color.White.copy(alpha = 0.5f),
+                    0.36f to Color.White.copy(alpha = 0.88f),
+                    0.48f to Color.White,
+                    1f to Color.White
+                )
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(brush = mask, blendMode = BlendMode.DstIn)
+                }
+            }
     ) {
-        ProgressiveBackdropBlur(
-            backdrop = backdrop,
-            maxBlurRadius = scrimSpec.blurRadius,
-            span = NavBackdropBlurSpan,
-            modifier = Modifier.matchParentSize()
+        Box(
+            Modifier.matchParentSize().drawPlainBackdrop(
+                backdrop = backdrop,
+                shape = { RectangleShape },
+                effects = { blur(scrimSpec.blurRadius.toPx()) },
+                onDrawSurface = { drawRect(scrimSpec.containerColor) }
+            )
         )
     }
 }
@@ -60,8 +83,7 @@ internal fun LiquidGlassNavBackdropBlur(
 /**
  * 高级模糊（haze）模式下导航栏四周的磨砂层。
  *
- * 视觉参数与 [LiquidGlassNavBackdropBlur] 对齐：72dp 高、8dp 满强度、顶部 30% 渐隐、
- * 30% 淡底色。模糊只走 haze；胶囊本体的 hazeEffect 采样源与液态玻璃档一致
+ * 72dp 高、顶部 30% 渐隐。胶囊本体的 hazeEffect 采样源与液态玻璃档一致
  * （只录页面内容层，不含本层），因此不会被这层磨砂反向污染。
  */
 @Composable

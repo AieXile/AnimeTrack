@@ -50,6 +50,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +60,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +100,7 @@ import com.aiexile.animetrack.data.FabLocation
 import com.aiexile.animetrack.data.NavigationLabelMode
 import com.aiexile.animetrack.data.NavigationStyle
 import com.aiexile.animetrack.data.SettingsRepository
+import com.aiexile.animetrack.data.LocalDeveloperNoteReactions
 import com.aiexile.animetrack.model.ThemeMode
 import com.aiexile.animetrack.ui.components.GlassEffectPreviewContent
 import com.aiexile.animetrack.ui.components.bouncyClickable
@@ -141,6 +144,7 @@ fun SettingsScreen(
 ) {
     val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory())
     var searchActive by remember { mutableStateOf(false) }
+    var showDeveloperNotes by rememberSaveable { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var tileEditMode by remember { mutableStateOf(false) }
     val listState = if (searchActive) rememberLazyListState() else settingsListState
@@ -485,6 +489,7 @@ fun SettingsScreen(
                 SettingsHighlightBus.request(item.route, item.key)
             }
             when (item.route) {
+                Routes.DEVELOPER_NOTES -> showDeveloperNotes = true
                 Routes.ABOUT -> onNavigateAbout()
                 Routes.PRIVACY_POLICY -> onNavigatePrivacyPolicy()
                 Routes.NAVIGATION_CUSTOMIZE -> onNavigateCustomize()
@@ -682,7 +687,7 @@ fun SettingsScreen(
                                     MoreSettingsEntry(
                                         title = stringResource(R.string.developer_notes_title),
                                         icon = AppIcon.FORUM,
-                                        onClick = { onNavigateToScreen(Routes.DEVELOPER_NOTES) }
+                                        onClick = { showDeveloperNotes = true }
                                     ),
                                     MoreSettingsEntry(
                                         title = aboutTitle,
@@ -695,6 +700,10 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+        if (showDeveloperNotes) {
+            val reactions = remember(context) { LocalDeveloperNoteReactions(context) }
+            DeveloperNotesSheet(reactions, onDismiss = { showDeveloperNotes = false })
         }
     }
 }
@@ -1160,6 +1169,7 @@ private fun BigSettingsTile(
     editMode: Boolean,
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true,
+    containerBrush: Brush? = null,
     meta: (@Composable () -> Unit)? = null,
     preview: @Composable () -> Unit
 ) {
@@ -1168,9 +1178,11 @@ private fun BigSettingsTile(
     Surface(
         modifier = modifier
             .clip(shape)
-            .then(if (clickEnabled) Modifier.bouncyClickable(scaleDown = 0.97f, onClick = onClick) else Modifier),
+            .then(if (clickEnabled) Modifier.bouncyClickable(scaleDown = 0.97f, onClick = onClick) else Modifier)
+            .then(containerBrush?.let { Modifier.background(it, shape) } ?: Modifier),
         shape = shape,
-        color = colors.surfaceContainerLow
+        color = if (containerBrush == null) colors.surfaceContainerLow else Color.Transparent,
+        contentColor = contentColorFor(colors.surfaceContainerLow)
     ) {
         Row(
             modifier = Modifier
@@ -1231,6 +1243,7 @@ private fun BigAppearanceTile(
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true
 ) {
+    val colors = MaterialTheme.colorScheme
     BigSettingsTile(
         title = title,
         subtitle = subtitle,
@@ -1238,6 +1251,13 @@ private fun BigAppearanceTile(
         editMode = editMode,
         modifier = modifier,
         clickEnabled = clickEnabled,
+        containerBrush = Brush.linearGradient(
+            listOf(
+                colors.primary.copy(alpha = 0.20f),
+                colors.tertiary.copy(alpha = 0.10f),
+                colors.surfaceContainerLow
+            )
+        ),
         meta = { ThemePresetDots(currentPreset = currentPreset) }
     ) {
         GlassEffectPreviewContent(
