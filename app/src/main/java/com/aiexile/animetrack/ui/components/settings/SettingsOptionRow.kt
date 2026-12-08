@@ -4,6 +4,8 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
@@ -44,7 +47,7 @@ import kotlin.math.roundToInt
 /**
  * 设置项「一行一个当前值」行：标题 / 副标题 / 前置图标 / 当前值 + 上下双箭头。
  *
- * 点击整行在右侧「当前值」位置展开 [SettingsOptionMenu]（由页面外层的
+ * 点击设置项在「当前值」位置展开 [SettingsOptionMenu]（由页面外层的
  * [SettingsOptionHost] 承载）。组件不读 DataStore、不写库、不感知设置搜索高亮——
  * 页面照常把 `rememberHighlightModifier(...)` 传给 [modifier] 即可。
  *
@@ -54,6 +57,7 @@ import kotlin.math.roundToInt
  *
  * @param verticalPadding 行内上下留白；默认对齐 SettingsGroup 内既有行距（8dp），
  *   独立布局的页面（如播放器设置为 14dp）可按自己的节奏覆盖
+ * @param stacked 将标题与当前值上下排列并居中，适用于并排放置的较窄卡片
  */
 @Composable
 fun <T> SettingsOptionRow(
@@ -66,6 +70,7 @@ fun <T> SettingsOptionRow(
     leading: Painter? = null,
     enabled: Boolean = true,
     verticalPadding: Dp = 8.dp,
+    stacked: Boolean = false,
 ) {
     val host = LocalSettingsOptionHost.current
     val owner = remember { Any() }
@@ -119,16 +124,14 @@ fun <T> SettingsOptionRow(
         Modifier
     }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .focusRequester(focusRequester)
-            .then(clickModifier)
-            .defaultMinSize(minHeight = SettingsOptionSpec.RowMinHeight)
-            .padding(vertical = verticalPadding)
-            .semantics(mergeDescendants = true) { stateDescription = currentLabel },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    val optionModifier = modifier
+        .fillMaxWidth()
+        .focusRequester(focusRequester)
+        .then(clickModifier)
+        .defaultMinSize(minHeight = SettingsOptionSpec.RowMinHeight)
+        .padding(horizontal = if (stacked) 10.dp else 0.dp, vertical = verticalPadding)
+        .semantics(mergeDescendants = true) { stateDescription = currentLabel }
+    val leadingIcon: @Composable () -> Unit = {
         if (leading != null) {
             Icon(
                 painter = leading,
@@ -136,14 +139,20 @@ fun <T> SettingsOptionRow(
                 tint = colorScheme.primary.copy(alpha = contentAlpha),
                 modifier = Modifier.size(SettingsOptionSpec.LeadingIcon)
             )
-            Spacer(modifier = Modifier.width(SettingsOptionSpec.LeadingGap))
         }
-
-        Column(modifier = Modifier.weight(1f)) {
+    }
+    val labels: @Composable (Modifier) -> Unit = { labelModifier ->
+        val alignment = if (stacked) TextAlign.Center else TextAlign.Start
+        Column(
+            modifier = labelModifier,
+            horizontalAlignment = if (stacked) Alignment.CenterHorizontally else Alignment.Start
+        ) {
             Text(
                 text = title,
-                style = optionRowTitleStyle(),
-                color = colorScheme.onSurface.copy(alpha = contentAlpha),
+                style = if (stacked) MaterialTheme.typography.labelMedium else optionRowTitleStyle(),
+                color = (if (stacked) colorScheme.onSurfaceVariant else colorScheme.onSurface)
+                    .copy(alpha = contentAlpha),
+                textAlign = alignment,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -152,60 +161,84 @@ fun <T> SettingsOptionRow(
                     text = it,
                     style = optionRowSubtitleStyle(),
                     color = colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
+                    textAlign = alignment,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }
         }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        // 锚点 = 当前值 + chevron 的合并边界（不是整行），菜单从这里长出来。
-        // 值文本不进入无障碍树，当前值由整行的 stateDescription 播报，避免重复朗读
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .clearAndSetSemantics { }
-                .onGloballyPositioned { coordinates ->
-                    if (!hasOptions) return@onGloballyPositioned
-                    val bounds = coordinates.boundsInWindow()
-                    val rect = IntRect(
-                        left = bounds.left.roundToInt(),
-                        top = bounds.top.roundToInt(),
-                        right = bounds.right.roundToInt(),
-                        bottom = bounds.bottom.roundToInt()
-                    )
-                    if (rect != anchorHolder.anchor) {
-                        anchorHolder.anchor = rect
-                        host?.onAnchorMoved(owner, rect)
-                    }
-                }
-        ) {
-            Crossfade(
-                targetState = selectedLabel,
-                animationSpec = tween(durationMillis = 160),
-                label = "optionValueCrossfade"
-            ) { label ->
-                Text(
-                    text = label,
-                    style = optionValueStyle(),
-                    color = colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = SettingsOptionSpec.ValueMaxWidth)
-                )
+    }
+    // 当前值在锚点中绘制，无障碍由整个设置项播报选中值。
+    val anchorModifier = Modifier
+        .clearAndSetSemantics { }
+        .onGloballyPositioned { coordinates ->
+            if (!hasOptions) return@onGloballyPositioned
+            val bounds = coordinates.boundsInWindow()
+            val rect = IntRect(
+                left = bounds.left.roundToInt(),
+                top = bounds.top.roundToInt(),
+                right = bounds.right.roundToInt(),
+                bottom = bounds.bottom.roundToInt()
+            )
+            if (rect != anchorHolder.anchor) {
+                anchorHolder.anchor = rect
+                host?.onAnchorMoved(owner, rect)
             }
-            if (hasOptions) {
-                Spacer(modifier = Modifier.width(SettingsOptionSpec.ValueGap))
-                // 上下双箭头：同时表达「可展开」与「可收起」，比单向下箭头更准确；
-                // 图标本身对称，不需要随开合旋转
-                Icon(
-                    painter = rememberAppIconPainter(AppIcon.UNFOLD_MORE),
-                    contentDescription = null,
-                    tint = colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
-                    modifier = Modifier.size(SettingsOptionSpec.ValueChevron)
-                )
+        }
+    val valueLabel: @Composable () -> Unit = {
+        Crossfade(
+            targetState = selectedLabel,
+            animationSpec = tween(durationMillis = 160),
+            label = "optionValueCrossfade"
+        ) { label ->
+            Text(
+                text = label,
+                style = if (stacked) MaterialTheme.typography.titleSmall else optionValueStyle(),
+                color = (if (stacked) colorScheme.onSurface else colorScheme.onSurfaceVariant)
+                    .copy(alpha = contentAlpha),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = SettingsOptionSpec.ValueMaxWidth)
+            )
+        }
+    }
+    val chevron: @Composable (Modifier) -> Unit = { position ->
+        Icon(
+            painter = rememberAppIconPainter(AppIcon.UNFOLD_MORE),
+            contentDescription = null,
+            tint = colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
+            modifier = position.size(SettingsOptionSpec.ValueChevron)
+        )
+    }
+    if (stacked) {
+        Column(
+            modifier = optionModifier,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
+        ) {
+            leadingIcon()
+            labels(Modifier)
+            Box(Modifier.fillMaxWidth().then(anchorModifier), contentAlignment = Alignment.Center) {
+                val inset = if (hasOptions) SettingsOptionSpec.ValueChevron + SettingsOptionSpec.ValueGap else 0.dp
+                Box(Modifier.padding(horizontal = inset)) { valueLabel() }
+                if (hasOptions) chevron(Modifier.align(Alignment.CenterEnd))
+            }
+        }
+    } else {
+        Row(modifier = optionModifier, verticalAlignment = Alignment.CenterVertically) {
+            if (leading != null) {
+                leadingIcon()
+                Spacer(modifier = Modifier.width(SettingsOptionSpec.LeadingGap))
+            }
+            labels(Modifier.weight(1f))
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(modifier = anchorModifier, verticalAlignment = Alignment.CenterVertically) {
+                valueLabel()
+                if (hasOptions) {
+                    Spacer(modifier = Modifier.width(SettingsOptionSpec.ValueGap))
+                    chevron(Modifier)
+                }
             }
         }
     }

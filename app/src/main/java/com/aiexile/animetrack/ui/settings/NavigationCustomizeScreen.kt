@@ -132,7 +132,6 @@ fun NavigationCustomizeScreen(
                         rounded = topBarRounded,
                         followGlass = topBarGlassTheme,
                         adaptiveTint = topBarAdaptiveTint,
-                        statusBar = statusBarMode,
                         style = chromeStyle,
                         greeting = customGreeting,
                         showSearch = showSearchButton
@@ -176,7 +175,7 @@ fun NavigationCustomizeScreen(
                         Column(modifier = rememberHighlightModifier("content", highlightKey)) {
                             SettingsTileGrid(3) { tile ->
                                 SettingsCheckTile(
-                                    title = stringResource(R.string.nav_custom_show_favorites),
+                                    title = stringResource(R.string.bottom_nav_favorites),
                                     icon = AppIcon.FAVORITE,
                                     modifier = tile,
                                     description = stringResource(R.string.nav_custom_show_favorites_desc),
@@ -184,7 +183,7 @@ fun NavigationCustomizeScreen(
                                     onChange = { scope.launch { settingsRepository.setShowFavorites(it) } }
                                 )
                                 SettingsCheckTile(
-                                    title = stringResource(R.string.nav_custom_show_timeline),
+                                    title = stringResource(R.string.nav_timeline),
                                     icon = AppIcon.HISTORY,
                                     modifier = tile,
                                     description = stringResource(R.string.nav_custom_show_timeline_desc),
@@ -192,7 +191,7 @@ fun NavigationCustomizeScreen(
                                     onChange = { scope.launch { settingsRepository.setShowTimeline(it) } }
                                 )
                                 SettingsCheckTile(
-                                    title = stringResource(R.string.nav_custom_show_schedule),
+                                    title = stringResource(R.string.schedule_board_title),
                                     icon = AppIcon.CALENDAR_MONTH,
                                     modifier = tile,
                                     description = stringResource(R.string.nav_custom_show_schedule_desc),
@@ -279,7 +278,6 @@ fun NavigationCustomizeScreen(
                                 title = stringResource(R.string.nav_custom_topbar_adaptive_tint),
                                 description = stringResource(R.string.nav_custom_topbar_adaptive_tint_desc),
                                 checked = topBarAdaptiveTint,
-                                showDescription = true,
                                 onCheckedChange = {
                                     scope.launch { settingsRepository.setTopBarAdaptiveTintEnabled(it) }
                                 },

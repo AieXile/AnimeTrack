@@ -13,6 +13,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
@@ -31,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -43,9 +46,13 @@ import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aiexile.animetrack.R
 import com.aiexile.animetrack.data.DeveloperNoteReactions
-import com.aiexile.animetrack.ui.icons.AppIcon
+import com.aiexile.animetrack.ui.components.settings.SettingsOption
 import com.aiexile.animetrack.ui.navigation.Routes
+import com.aiexile.animetrack.ui.navigation.buildMainPages
+import com.aiexile.animetrack.ui.navigation.rememberMainPager
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -70,6 +77,7 @@ class SettingsOrganizationTest {
             }
         }
 
+        tapSettingsTitleFiveTimes()
         compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasText(notes))
         val notesNode = compose.onNodeWithText(notes).assertIsDisplayed()
         val aboutNode = compose.onNodeWithText(about).assertIsDisplayed()
@@ -160,6 +168,7 @@ class SettingsOrganizationTest {
             }
         }
 
+        tapSettingsTitleFiveTimes()
         val account = compose.onAllNodesWithText(text(R.string.settings_section_account_sync)).onLast()
         account.assertIsDisplayed()
         compose.mainClock.autoAdvance = false
@@ -168,6 +177,75 @@ class SettingsOrganizationTest {
         compose.runOnIdle { assertTrue(isSharedTransitionActive()) }
         compose.mainClock.autoAdvance = true
         compose.onNodeWithText("Account destination").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsDefaultsToClassicAndSwitchesOnlyAfterFiveTapsAndTheSweep() {
+        compose.setContent {
+            MaterialTheme {
+                SettingsScreen(
+                    showBottomBar = false,
+                    onNavigateAbout = {},
+                    onOpenAnnouncements = {},
+                    onNavigateToScreen = {}
+                )
+            }
+        }
+        val title = compose.onNodeWithText(text(R.string.settings_title))
+        val classicLogin = compose.onNodeWithText(text(R.string.settings_login))
+        val edit = compose.onNodeWithContentDescription(text(R.string.settings_edit_layout))
+        classicLogin.assertIsDisplayed()
+        repeat(4) { title.performClick() }
+        edit.assertDoesNotExist()
+        compose.mainClock.autoAdvance = false
+        try {
+            title.performClick()
+            compose.mainClock.advanceTimeBy(300)
+            classicLogin.assertIsDisplayed()
+            edit.assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(900)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        edit.assertIsDisplayed()
+        tapSettingsTitleFiveTimes()
+        classicLogin.assertIsDisplayed()
+        edit.assertDoesNotExist()
+    }
+
+    @Test
+    fun settingsLayoutChoiceSurvivesReopeningThePage() {
+        val repository = AppContainer.getSettingsRepository()
+        val previousLayout = runBlocking { repository.settingsBentoLayout.first() }
+        var showSettings by mutableStateOf(true)
+        try {
+            runBlocking { repository.setSettingsBentoLayout(false) }
+            compose.setContent {
+                MaterialTheme {
+                    if (showSettings) {
+                        SettingsScreen(
+                            showBottomBar = false,
+                            onNavigateAbout = {},
+                            onOpenAnnouncements = {},
+                            onNavigateToScreen = {},
+                            settingsRepository = repository
+                        )
+                    }
+                }
+            }
+            compose.onNodeWithText(text(R.string.settings_login)).assertIsDisplayed()
+            tapSettingsTitleFiveTimes()
+            compose.waitUntil(timeoutMillis = 5_000) { repository.cachedSettingsBentoLayout() }
+            val edit = compose.onNodeWithContentDescription(text(R.string.settings_edit_layout))
+            edit.assertIsDisplayed()
+
+            compose.runOnIdle { showSettings = false }
+            compose.onNodeWithText(text(R.string.settings_title)).assertDoesNotExist()
+            compose.runOnIdle { showSettings = true }
+            edit.assertIsDisplayed()
+        } finally {
+            runBlocking { repository.setSettingsBentoLayout(previousLayout) }
+        }
     }
 
     @Test
@@ -184,7 +262,16 @@ class SettingsOrganizationTest {
         compose.onNodeWithText(text(R.string.settings_type_sample)).assertIsDisplayed()
         compose.onNodeWithText(text(R.string.appearance_mode_title)).assertDoesNotExist()
         compose.runOnIdle { SettingsHighlightBus.request(Routes.APPEARANCE, "card_info_left") }
-        compose.onNodeWithText(text(R.string.features_card_info_left)).assertIsDisplayed()
+        assertSameRow(R.string.features_card_info_left, R.string.features_card_info_right)
+        listOf(R.string.features_card_info_left, R.string.features_card_info_right).forEach { label ->
+            val title = text(label)
+            compose.onNodeWithText(title).assertIsDisplayed().performClick()
+            val menu = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title))
+            menu.assertIsDisplayed()
+            compose.onNode(isDialog()).assertDoesNotExist()
+            pressBack()
+            menu.assertDoesNotExist()
+        }
     }
 
     @Test
@@ -230,27 +317,44 @@ class SettingsOrganizationTest {
     }
 
     @Test
-    fun compactTileDescriptionOpensByClickAndLongPressWithoutToggling() {
+    fun switchRowAlwaysDisplaysItsDescription() {
+        val title = text(R.string.features_crash_report)
+        val description = text(R.string.features_crash_report_desc)
+        compose.setContent {
+            MaterialTheme {
+                SettingsSwitchRow(title = title, description = description, checked = true, onCheckedChange = {})
+            }
+        }
+        val switch = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+        compose.onNode(hasText(title) and hasText(description) and switch).assertIsDisplayed()
+        val hintLabel = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.settings_show_description, title)
+        compose.onNodeWithContentDescription(hintLabel).assertDoesNotExist()
+    }
+
+    @Test
+    fun compactChoiceDescriptionOpensByClickAndLongPressWithoutSelecting() {
         var changes = 0
-        val title = text(R.string.features_today_update_reminder)
-        val description = text(R.string.features_today_update_reminder_desc)
+        val title = text(R.string.settings_preview_nav_bottom)
+        val description = text(R.string.nav_custom_style_bottom_desc)
         val label = InstrumentationRegistry.getInstrumentation().targetContext
             .getString(R.string.settings_show_description, title)
         compose.setContent {
             MaterialTheme {
-                SettingsTileGrid(2) { tile ->
-                    SettingsCheckTile(
-                        title = title,
-                        icon = AppIcon.CALENDAR_CLOCK,
-                        checked = true,
-                        onChange = { changes++ },
-                        modifier = tile,
-                        description = description
-                    )
-                }
+                SettingsCompactChoices(
+                    options = listOf(SettingsOption("bottom", title, description), SettingsOption("capsule", "Capsule")),
+                    selected = "capsule",
+                    onSelect = { changes++ }
+                )
             }
         }
         val hint = compose.onNodeWithContentDescription(label)
+        val labelBounds = compose.onNodeWithText(title, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val choiceBounds = compose.onNode(
+            hasText(title) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+        ).fetchSemanticsNode().boundsInRoot
+        assertTrue(abs(labelBounds.center.x - choiceBounds.center.x) < 2)
+        assertTrue(abs(labelBounds.center.y - choiceBounds.center.y) < 2)
         compose.onNodeWithText(description).assertDoesNotExist()
         hint.performClick()
         compose.onNodeWithText(description).assertIsDisplayed()
@@ -259,6 +363,36 @@ class SettingsOrganizationTest {
         hint.performTouchInput { longClick() }
         compose.onNodeWithText(description).assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, changes) }
+    }
+
+    @Test
+    fun settingsStaysSelectedWhenEntriesAreAddedWhilePagerIsDetached() {
+        var showExtraTabs by mutableStateOf(false)
+        var showPager by mutableStateOf(true)
+        lateinit var pager: PagerState
+        compose.setContent {
+            val (pagesState, state) = rememberMainPager(
+                buildMainPages(showFavorites = showExtraTabs, showTimeline = showExtraTabs, showSchedule = true)
+            )
+            val pages by pagesState
+            SideEffect { pager = state }
+            if (showPager) {
+                HorizontalPager(state = state, key = { pages.getOrNull(it)?.route ?: it }) { page ->
+                    pages.getOrNull(page)?.let { Text(it.route) }
+                }
+            }
+        }
+
+        compose.runOnIdle { pager.requestScrollToPage(2) }
+        compose.onNodeWithText("settings").assertIsDisplayed()
+        compose.runOnIdle { showPager = false }
+        compose.runOnIdle { showExtraTabs = true }
+        compose.runOnIdle { showPager = true }
+        compose.onNodeWithText("settings").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(4, pager.settledPage) }
+        compose.runOnIdle { showExtraTabs = false }
+        compose.onNodeWithText("settings").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(2, pager.settledPage) }
     }
 
     @Test
@@ -275,6 +409,10 @@ class SettingsOrganizationTest {
             val tab = compose.onNode(hasText(text(label)) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
             tab.performClick()
             compose.onNodeWithText(text(R.string.settings_preview_title)).assertIsDisplayed()
+            if (label == R.string.settings_deck_top) {
+                compose.onNodeWithText("9:41").assertDoesNotExist()
+                compose.onNodeWithText("5G").assertDoesNotExist()
+            }
         }
     }
 
@@ -283,6 +421,12 @@ class SettingsOrganizationTest {
         val second = compose.onNodeWithText(text(right)).fetchSemanticsNode().boundsInRoot
         assertTrue("Expected adjacent cards, got " + first + " and " + second,
             first.center.x < second.center.x && abs(first.top - second.top) < 2)
+    }
+
+    private fun tapSettingsTitleFiveTimes() {
+        val title = compose.onNodeWithText(text(R.string.settings_title))
+        repeat(5) { title.performClick() }
+        compose.waitForIdle()
     }
 
     private fun text(res: Int): String = InstrumentationRegistry.getInstrumentation().targetContext.getString(res)

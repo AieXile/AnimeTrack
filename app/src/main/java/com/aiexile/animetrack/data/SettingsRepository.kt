@@ -177,6 +177,7 @@ class SettingsRepository(private val context: Context) {
         private const val RECENT_SETTINGS_SEPARATOR = ","
         // 设置页 Bento 磁贴顺序（SettingsTileId.id，逗号分隔）
         private val SETTINGS_TILE_ORDER_KEY = stringPreferencesKey("settings_tile_order")
+        private val SETTINGS_BENTO_LAYOUT_KEY = booleanPreferencesKey("settings_bento_layout")
         private const val DEFAULT_SETTINGS_TILE_ORDER = "appearance,navigation,features,data,playback"
         private val TMDB_API_KEY_KEY = stringPreferencesKey("tmdb_api_key")
         private val WEBDAV_AUTO_SYNC_ENABLED_KEY = booleanPreferencesKey("webdav_auto_sync_enabled")
@@ -619,6 +620,12 @@ class SettingsRepository(private val context: Context) {
 
     fun cachedRecentSettings(): List<String> =
         parseRecentSettings(cachedOrDefault(RECENT_SETTINGS_KEY, ""))
+
+    val settingsBentoLayout: Flow<Boolean> = preferenceFlow(SETTINGS_BENTO_LAYOUT_KEY, false)
+
+    fun cachedSettingsBentoLayout(): Boolean = cachedOrDefault(SETTINGS_BENTO_LAYOUT_KEY, false)
+
+    suspend fun setSettingsBentoLayout(enabled: Boolean) = setPreference(SETTINGS_BENTO_LAYOUT_KEY, enabled)
 
     /** 设置页 Bento 磁贴顺序：id 列表，按用户拖动后的顺序保存。 */
     val settingsTileOrder: Flow<List<String>> =

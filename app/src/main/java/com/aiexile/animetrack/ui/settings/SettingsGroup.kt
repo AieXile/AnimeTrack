@@ -36,8 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aiexile.animetrack.R
 
@@ -151,16 +153,24 @@ internal fun SettingsTileLabel(
     description: String? = null,
     reserveHintSpace: Boolean = description != null
 ) {
-    Box(modifier, contentAlignment = if (icon == null) Alignment.Center else Alignment.TopCenter) {
+    Box(modifier, contentAlignment = Alignment.Center) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(
-                start = 8.dp, end = 8.dp, top = if (icon == null && reserveHintSpace) 28.dp else 8.dp, bottom = 8.dp
+                horizontal = if (icon == null && reserveHintSpace) 25.dp else 8.dp,
+                vertical = 8.dp
             ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (icon != null) Icon(rememberAppIconPainter(icon), null, Modifier.size(22.dp), tint = color)
-            Text(title, color = color, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+            Text(
+                title,
+                color = color,
+                style = MaterialTheme.typography.titleSmall,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
         if (description != null) {
             SettingsDescriptionButton(
@@ -181,30 +191,20 @@ internal fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    icon: AppIcon? = null,
-    showDescription: Boolean = false
+    icon: AppIcon? = null
 ) {
-    val hint = description.takeUnless { showDescription }
-    Box(
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
-            .heightIn(min = 48.dp),
-        contentAlignment = Alignment.Center
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .padding(start = 4.dp, end = if (hint == null) 4.dp else 36.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (icon != null) Icon(rememberAppIconPainter(icon), null, Modifier.size(21.dp))
-            SettingsCardLabel(title, description.takeIf { showDescription }, Modifier.weight(1f))
-            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
-        }
-        if (hint != null) {
-            SettingsDescriptionButton(title, hint, Modifier.align(Alignment.TopEnd).padding(2.dp))
-        }
+        if (icon != null) Icon(rememberAppIconPainter(icon), null, Modifier.size(21.dp))
+        SettingsCardLabel(title, description, Modifier.weight(1f), MaterialTheme.typography.bodySmall)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 
@@ -250,13 +250,18 @@ internal fun SettingsDescriptionButton(
 }
 
 @Composable
-private fun SettingsCardLabel(title: String, description: String?, modifier: Modifier) {
+private fun SettingsCardLabel(
+    title: String,
+    description: String?,
+    modifier: Modifier,
+    descriptionStyle: TextStyle = MaterialTheme.typography.bodyMedium
+) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall)
         if (description != null) {
             Text(
                 text = description,
-                style = MaterialTheme.typography.bodyMedium,
+                style = descriptionStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }

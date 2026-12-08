@@ -27,6 +27,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aiexile.animetrack.R
@@ -114,6 +116,8 @@ private fun StatusBadgeTransitionModeCard(
         modifier = modifier.selectable(
             selected = selected,
             onClick = onClick,
+            interactionSource = null,
+            indication = null,
             role = Role.RadioButton
         )
     ) {
@@ -123,7 +127,10 @@ private fun StatusBadgeTransitionModeCard(
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (selected) MaterialTheme.colorScheme.primary
             else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
         Box(
             modifier = Modifier
@@ -152,7 +159,8 @@ private fun StatusBadgeTransitionModeCard(
             fontSize = 11.sp,
             lineHeight = 15.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp, end = 4.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            textAlign = TextAlign.Center
         )
     }
 }

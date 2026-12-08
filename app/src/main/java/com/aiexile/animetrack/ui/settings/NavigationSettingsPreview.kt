@@ -42,7 +42,6 @@ import com.aiexile.animetrack.data.FabLocation
 import com.aiexile.animetrack.data.GreetingEffectStyle
 import com.aiexile.animetrack.data.NavigationLabelMode
 import com.aiexile.animetrack.data.NavigationStyle
-import com.aiexile.animetrack.data.StatusBarMode
 import com.aiexile.animetrack.ui.components.BottomNavItem
 import com.aiexile.animetrack.ui.components.LiquidGlassKind
 import com.aiexile.animetrack.ui.components.SquircleShape
@@ -141,7 +140,6 @@ internal fun TopBarSettingsPreview(
     rounded: Boolean,
     followGlass: Boolean,
     adaptiveTint: Boolean,
-    statusBar: StatusBarMode,
     style: ChromeStyle,
     greeting: String,
     showSearch: Boolean
@@ -170,43 +168,16 @@ internal fun TopBarSettingsPreview(
         Column(
             Modifier.fillMaxWidth().clip(SquircleShape(15.dp)).background(colors.surfaceContainerLow)
         ) {
-            val statusBackground = when (statusBar) {
-                StatusBarMode.SOLID -> colors.surface
-                StatusBarMode.SCRIM -> colors.surface.copy(alpha = 0.8f)
-                else -> Color.Transparent
-            }
-            val headerBackground = if (hidden && statusBar == StatusBarMode.SCRIM) {
-                Modifier.background(Brush.verticalGradient(listOf(statusBackground, statusBackground.copy(alpha = 0f))))
-            } else {
-                Modifier.background(if (hidden) statusBackground else bar)
-            }
-            Column(
-                Modifier.fillMaxWidth().clip(if (hidden) RoundedCornerShape(0.dp) else shape)
-                    .then(headerBackground)
-                    .then(
-                        if (!hidden && effectiveStyle == ChromeStyle.LIQUID_GLASS && rounded) {
+            AnimatedVisibility(visible = !hidden) {
+                PreviewHomeHeader(
+                    greeting = greeting,
+                    showSearch = showSearch,
+                    modifier = Modifier.clip(shape).background(bar).then(
+                        if (effectiveStyle == ChromeStyle.LIQUID_GLASS && rounded) {
                             Modifier.border(1.dp, colors.surface.copy(alpha = 0.72f), shape)
                         } else Modifier
                     )
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("9:41", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("5G", style = MaterialTheme.typography.labelSmall)
-                        Box(
-                            Modifier.clip(SquircleShape(3.dp)).background(colors.onSurface)
-                                .padding(horizontal = 3.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("77", color = colors.surface, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-                AnimatedVisibility(visible = !hidden) { PreviewHomeHeader(greeting, showSearch) }
+                )
             }
             PreviewHomeActions()
         }

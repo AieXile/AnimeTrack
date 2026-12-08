@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.Icon
 import com.aiexile.animetrack.ui.icons.rememberAppIconPainter
 import com.aiexile.animetrack.ui.settings.SettingsPreviewWindow
+import com.aiexile.animetrack.ui.settings.SettingsCheckTile
 import com.aiexile.animetrack.ui.settings.SettingsSwitchRow
 import kotlinx.coroutines.CoroutineScope
 import com.aiexile.animetrack.ui.settings.rememberHighlightModifier
@@ -14,9 +15,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import com.aiexile.animetrack.ui.settings.SettingsTileGrid
 import com.aiexile.animetrack.ui.settings.SettingsDescriptionButton
-import com.aiexile.animetrack.ui.settings.SettingsCheckTile
 import com.aiexile.animetrack.ui.settings.SettingsSectionHeading
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -234,8 +235,14 @@ private fun PictureChoices(selected: Int, onSelect: (Int) -> Unit, modifier: Mod
                             .background(colors.onSurfaceVariant)
                     )
                 }
-                Text(stringResource(label), color = if (active) colors.onPrimary else colors.onSurface,
-                    style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+                Text(
+                    stringResource(label),
+                    color = if (active) colors.onPrimary else colors.onSurface,
+                    style = MaterialTheme.typography.labelMedium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

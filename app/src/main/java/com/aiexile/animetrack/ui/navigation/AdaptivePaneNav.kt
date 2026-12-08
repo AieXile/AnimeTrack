@@ -281,6 +281,7 @@ internal fun SideNavLayout(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
+                key = { mainPages.getOrNull(it)?.route ?: it },
                 userScrollEnabled = isPagerScrollEnabled
             ) { page ->
                 MainPagerContent(

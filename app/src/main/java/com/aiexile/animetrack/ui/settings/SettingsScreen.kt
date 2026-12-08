@@ -4,13 +4,20 @@ import android.graphics.Bitmap
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -59,12 +66,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -116,6 +125,7 @@ import sh.calvin.reorderable.DragGestureDetector
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
@@ -143,16 +153,29 @@ fun SettingsScreen(
     isCurrentPage: Boolean = true
 ) {
     val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory())
+    val scope = rememberCoroutineScope()
+    var localBentoLayout by rememberSaveable { mutableStateOf(false) }
+    val bentoLayout = settingsRepository?.let { repository ->
+        repository.settingsBentoLayout.collectAsStateWithLifecycle(repository.cachedSettingsBentoLayout()).value
+    } ?: localBentoLayout
     var searchActive by remember { mutableStateOf(false) }
     var showDeveloperNotes by rememberSaveable { mutableStateOf(false) }
+    var showClassicTmdbDialog by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var tileEditMode by remember { mutableStateOf(false) }
-    val listState = if (searchActive) rememberLazyListState() else settingsListState
+    val layoutTransition = updateTransition(bentoLayout, label = "settings layout")
+    val displayedBento = layoutTransition.currentState
+    LaunchedEffect(bentoLayout, displayedBento) {
+        if (!bentoLayout && !displayedBento) tileEditMode = false
+    }
+    val classicListState = rememberLazyListState()
+    val searchListState = if (searchActive) rememberLazyListState() else null
     val tileTransition = LocalSettingsTileTransition.current
-    var playEntrance by remember { mutableStateOf(!settingsViewModel.tileEntranceClaimed) }
+    val initiallyBento = remember { bentoLayout }
+    var playEntrance by remember { mutableStateOf(initiallyBento && !settingsViewModel.tileEntranceClaimed) }
     var startEntrance by remember { mutableStateOf(false) }
     LaunchedEffect(isCurrentPage) {
-        if (isCurrentPage && !startEntrance) {
+        if (initiallyBento && isCurrentPage && !startEntrance) {
             playEntrance = settingsViewModel.claimTileEntrance()
             startEntrance = playEntrance
         }
@@ -160,7 +183,7 @@ fun SettingsScreen(
 
     // 进入编辑态时回到顶部，保证磁贴区完整可见（编辑时页面不可滚动）
     LaunchedEffect(tileEditMode) {
-        if (tileEditMode) listState.animateScrollToItem(0)
+        if (tileEditMode) settingsListState.animateScrollToItem(0)
     }
 
     // 返回键先收起设置搜索，而不是直接退出主界面
@@ -169,13 +192,13 @@ fun SettingsScreen(
         searchQuery = ""
     }
     // 编辑布局时，返回键先退出编辑态
-    BackHandler(enabled = tileEditMode && !searchActive) {
+    BackHandler(enabled = bentoLayout && tileEditMode && !searchActive) {
         tileEditMode = false
     }
 
     // 编辑布局时纵向列表已锁滚动，横向 Pager 也一并停用，避免拖拽中误切页签
-    LaunchedEffect(tileEditMode) {
-        onPagerScrollEnabledChange(!tileEditMode)
+    LaunchedEffect(bentoLayout, tileEditMode) {
+        onPagerScrollEnabledChange(!bentoLayout || !tileEditMode)
     }
     DisposableEffect(Unit) {
         onDispose { onPagerScrollEnabledChange(true) }
@@ -226,14 +249,26 @@ fun SettingsScreen(
         null
     }
 
+    val settingsTitle = stringResource(R.string.settings_title)
     AppScaffold(
         title = if (searchActive) {
             stringResource(R.string.common_search)
         } else {
-            stringResource(R.string.settings_title)
+            settingsTitle
         },
         onBack = closeSearch,
-        titleContent = null,
+        titleContent = if (searchActive) null else {
+            {
+                SettingsLayoutTitle(settingsTitle) {
+                    tileTransition?.select(null)
+                    if (settingsRepository != null) {
+                        settingsRepository.setSettingsBentoLayout(!bentoLayout)
+                    } else {
+                        localBentoLayout = !bentoLayout
+                    }
+                }
+            }
+        },
         actions = {
             if (!searchActive) {
                 IconButton(onClick = onOpenAnnouncements) {
@@ -243,15 +278,25 @@ fun SettingsScreen(
                         tint = MaterialTheme.colorScheme.onBackground
                     )
                 }
-                IconButton(onClick = { tileEditMode = !tileEditMode }) {
-                    Icon(
-                        painter = rememberAppIconPainter(if (tileEditMode) AppIcon.CHECK else AppIcon.EDIT),
-                        contentDescription = stringResource(
-                            if (tileEditMode) R.string.settings_edit_done else R.string.settings_edit_layout
-                        ),
-                        tint = if (tileEditMode) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onBackground
-                    )
+                if (bentoLayout) {
+                    IconButton(onClick = { tileEditMode = !tileEditMode }) {
+                        Icon(
+                            painter = rememberAppIconPainter(if (tileEditMode) AppIcon.CHECK else AppIcon.EDIT),
+                            contentDescription = stringResource(
+                                if (tileEditMode) R.string.settings_edit_done else R.string.settings_edit_layout
+                            ),
+                            tint = if (tileEditMode) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                } else {
+                    IconButton(onClick = { searchActive = true }) {
+                        Icon(
+                            rememberAppIconPainter(AppIcon.SEARCH),
+                            contentDescription = stringResource(R.string.common_search),
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
                 }
             }
         },
@@ -421,6 +466,61 @@ fun SettingsScreen(
         val updateNotificationTitle = stringResource(R.string.settings_update_notification)
 
         val aboutTitle = stringResource(R.string.settings_about)
+        val tmdbApiKey = settingsRepository?.tmdbApiKey?.collectAsStateWithLifecycle(initialValue = null)?.value
+        val notificationHour = settingsRepository?.updateNotificationHour?.collectAsStateWithLifecycle(9)?.value ?: 9
+        val notificationMinute = settingsRepository?.updateNotificationMinute?.collectAsStateWithLifecycle(0)?.value ?: 0
+        val notificationSubtitle = if (updateNotificationEnabled) {
+            stringResource(R.string.settings_update_notification_summary, notificationHour, notificationMinute)
+        } else {
+            stringResource(R.string.settings_update_notification_disabled)
+        }
+        val classicEntries = buildList {
+            add(ClassicSettingsEntry("login", stringResource(R.string.settings_login), AppIcon.IDENTITY_PLATFORM, loginSubtitle) {
+                openQuickSetting(QuickSettingDestination.LOGIN)
+            })
+            add(ClassicSettingsEntry("appearance", stringResource(R.string.settings_appearance), AppIcon.PALETTE, appearanceSubtitle) {
+                openQuickSetting(QuickSettingDestination.APPEARANCE)
+            })
+            add(ClassicSettingsEntry("font", stringResource(R.string.settings_font), AppIcon.FONT_DOWNLOAD,
+                stringResource(R.string.settings_font_subtitle)) {
+                openQuickSetting(QuickSettingDestination.FONT)
+            })
+            add(ClassicSettingsEntry("playback", playbackTitle, AppIcon.PLAY_CIRCLE, playbackSubtitle) {
+                openQuickSetting(QuickSettingDestination.PLAYBACK)
+            })
+            add(ClassicSettingsEntry("navigation", customizeNavTitle, AppIcon.BOTTOM_NAVIGATION) {
+                openQuickSetting(QuickSettingDestination.NAVIGATION)
+            })
+            add(ClassicSettingsEntry("features", featuresTitle, AppIcon.TUNE) {
+                openQuickSetting(QuickSettingDestination.FEATURES)
+            })
+            add(ClassicSettingsEntry("widgets", stringResource(R.string.settings_widgets), AppIcon.DEVICES,
+                stringResource(R.string.settings_widgets_subtitle)) {
+                openQuickSetting(QuickSettingDestination.WIDGETS)
+            })
+            add(ClassicSettingsEntry("proxy", proxyTitle, AppIcon.CLOUD, stringResource(R.string.settings_proxy_subtitle)) {
+                openQuickSetting(QuickSettingDestination.PROXY)
+            })
+            add(ClassicSettingsEntry("data", dataManageTitle, AppIcon.STORAGE, dataManageSubtitle) {
+                openQuickSetting(QuickSettingDestination.DATA)
+            })
+            if (updateNotificationVisible) {
+                add(ClassicSettingsEntry("notification", updateNotificationTitle, AppIcon.NOTIFICATIONS, notificationSubtitle) {
+                    openQuickSetting(QuickSettingDestination.NOTIFICATIONS)
+                })
+            }
+            val tmdbSubtitle = if (tmdbApiKey.isNullOrBlank()) stringResource(R.string.common_not_set) else "****"
+            add(ClassicSettingsEntry("tmdb", stringResource(R.string.settings_tmdb_api_key), AppIcon.KEY, tmdbSubtitle) {
+                showClassicTmdbDialog = true
+            })
+            add(ClassicSettingsEntry("feedback", stringResource(R.string.settings_feedback), AppIcon.FEEDBACK,
+                stringResource(R.string.settings_feedback_subtitle), showBadge = feedbackUnread) {
+                openQuickSetting(QuickSettingDestination.FEEDBACK)
+            })
+            add(ClassicSettingsEntry("about", aboutTitle, AppIcon.INFO) {
+                openQuickSetting(QuickSettingDestination.ABOUT)
+            })
+        }
 
         // ---- 搜索结果：具体设置项（标题/描述/关键词模糊匹配，含拼音） ----
         val context = androidx.compose.ui.platform.LocalContext.current
@@ -505,21 +605,17 @@ fun SettingsScreen(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(chrome.layout)
-        ) {
+        val layoutContent: @Composable (Boolean) -> Unit = { showingBento ->
             LazyColumn(
-                state = listState,
+                state = searchListState ?: if (showingBento) settingsListState else classicListState,
                 // 大屏适配：限制内容最大宽度并居中，避免平板上表单拉伸过宽（手机宽度 <720dp 不受影响）
                 modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
                     .widthIn(max = 720.dp)
+                    .fillMaxSize()
                     .padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 // 编辑布局时锁住页面滚动，避免拖拽卡片时整页跟着滑动
-                userScrollEnabled = !tileEditMode,
+                userScrollEnabled = !showingBento || !tileEditMode,
                 // 玻璃档由内容层垫出顶栏/底栏空间；原有 16/100dp 内边距叠加其上
                 contentPadding = PaddingValues(
                     top = 16.dp + chrome.content.calculateTopPadding(),
@@ -593,6 +689,8 @@ fun SettingsScreen(
                             )
                         }
                     }
+                } else if (!showingBento) {
+                    classicSettingsEntries(classicEntries)
                 } else {
                     // ---- 浏览模式：搜索入口 + 快捷 chip + Bento 控制台 ----
                     // 编辑布局时收起非拖拽内容，聚焦磁贴本身
@@ -701,9 +799,33 @@ fun SettingsScreen(
                 }
             }
         }
+        Box(Modifier.fillMaxSize().then(chrome.layout), contentAlignment = Alignment.TopCenter) {
+            if (searchActive) {
+                layoutContent(bentoLayout)
+            } else {
+                layoutTransition.AnimatedContent(
+                    modifier = Modifier.fillMaxSize().clipToBounds(),
+                    contentAlignment = Alignment.TopCenter,
+                    transitionSpec = {
+                        val direction = if (targetState) 1 else -1
+                        (fadeIn(tween(260)) + slideInVertically(tween(320)) { direction * it / 24 }) togetherWith
+                            (fadeOut(tween(240, delayMillis = 60)) +
+                                slideOutVertically(tween(300)) { -direction * it / 24 })
+                    },
+                    content = { showingBento -> layoutContent(showingBento) }
+                )
+            }
+        }
         if (showDeveloperNotes) {
             val reactions = remember(context) { LocalDeveloperNoteReactions(context) }
             DeveloperNotesSheet(reactions, onDismiss = { showDeveloperNotes = false })
+        }
+        if (showClassicTmdbDialog) {
+            TmdbApiKeyDialog(
+                initialValue = tmdbApiKey.orEmpty(),
+                onDismiss = { showClassicTmdbDialog = false },
+                onSave = { input -> scope.launch { settingsRepository?.setTmdbApiKey(input) } }
+            )
         }
     }
 }
@@ -2246,11 +2368,6 @@ private fun BentoReorderableGrid(
                                 .fillMaxWidth()
                                 .then(if (isBig) Modifier.height(bigHeight) else Modifier)
                                 .then(sharedBounds)
-                                .then(
-                                    if (isBig && hoveringBigSlot) Modifier.border(
-                                        2.dp, MaterialTheme.colorScheme.primary, SquircleShape(24.dp)
-                                    ) else Modifier
-                                )
                                 .graphicsLayer {
                                     val scale = dragScale * entranceScale
                                     scaleX = scale

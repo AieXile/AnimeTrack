@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +52,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
@@ -245,9 +248,12 @@ fun AnimeTrackApp(
     val hazeState = rememberHazeState()
     val navBackdrop = rememberLayerBackdrop()
 
-    val mainPages = remember(showFavorites, showTimeline, showSchedule) {
+    val configuredMainPages = remember(showFavorites, showTimeline, showSchedule) {
         buildMainPages(showFavorites, showTimeline, showSchedule)
     }
+    var navJumpRoute by remember { mutableStateOf<String?>(null) }
+    val (mainPagesState, pagerState) = rememberMainPager(configuredMainPages, navJumpRoute)
+    val mainPages by mainPagesState
 
     val navController = rememberNavController()
 
@@ -276,8 +282,6 @@ fun AnimeTrackApp(
     // 涟漪展开动画状态
     var onboardingRevealCenter by remember { mutableStateOf<Offset?>(null) }
     val onboardingRevealRadius = remember { Animatable(0f) }
-
-    val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { mainPages.size })
 
     // 桌面组件点击入口：首帧导航图就绪后消费一次。
     // - 行点击 → 番剧详情；
@@ -326,7 +330,7 @@ fun AnimeTrackApp(
     }
 
     // Tab 点击跳转目标（提升到外层，供 MainScreen 与 MainOverlay 共享）
-    var navJumpTarget by remember { mutableStateOf<Int?>(null) }
+    val navJumpTarget = mainPages.indexOfFirst { it.route == navJumpRoute }.takeIf { it >= 0 }
     val appScope = rememberCoroutineScope()
     val onTabNavigate: (String) -> Unit = { route ->
         val targetIndex = mainPages.indexOfFirst { it.route == route }
@@ -335,7 +339,8 @@ fun AnimeTrackApp(
         // 来源竞态时可能取消原跳转）；不同目标仍可即时重定向
         val accepted = targetIndex >= 0 &&
                 targetIndex != pagerState.currentPage &&
-                targetIndex != pagerState.targetPage
+                targetIndex != pagerState.targetPage &&
+                route != navJumpRoute
         AppLogManager.i(
             "TabNav",
             "navigate route=$route target=$targetIndex accepted=$accepted " +
@@ -343,9 +348,11 @@ fun AnimeTrackApp(
                     "scrolling=${pagerState.isScrollInProgress}"
         )
         if (accepted) {
-            navJumpTarget = targetIndex
+            val pagesAtJump = mainPages
+            navJumpRoute = route
             appScope.launch {
                 try {
+                    if (mainPages != pagesAtJump || navJumpRoute != route) return@launch
                     // 无条件先用 UserInput 优先级的空 scroll 抢占滚动互斥锁（取消任何
                     // 进行中的 fling/drag/snap，哪怕此刻 isScrollInProgress 尚未翻转），
                     // 空块执行完即释放，随后 animateScrollToPage 从空闲锁起步——
@@ -358,12 +365,16 @@ fun AnimeTrackApp(
                     // CancellationException 也承载协程自身取消，故重试仅限 3 次，
                     // 且每次重试前都重新以 UserInput 抢锁，避免被锁内残留取消。
                     var attempts = 0
-                    while (pagerState.currentPage != targetIndex && attempts < 3) {
+                    while (mainPages == pagesAtJump && navJumpRoute == route &&
+                        pagerState.currentPage != targetIndex && attempts < 3
+                    ) {
                         attempts++
                         try {
                             pagerState.animateScrollToPage(targetIndex)
                         } catch (e: kotlinx.coroutines.CancellationException) {
-                            if (attempts >= 3 || pagerState.currentPage == targetIndex) {
+                            if (mainPages != pagesAtJump || navJumpRoute != route ||
+                                attempts >= 3 || pagerState.currentPage == targetIndex
+                            ) {
                                 AppLogManager.w("TabNav", "jump CANCELLED target=$targetIndex at page=${pagerState.currentPage}/${pagerState.targetPage} scrolling=${pagerState.isScrollInProgress}")
                                 throw e
                             }
@@ -373,7 +384,7 @@ fun AnimeTrackApp(
                     }
                     AppLogManager.i("TabNav", "jump done target=$targetIndex attempts=$attempts page=${pagerState.currentPage}/${pagerState.targetPage}")
                 } finally {
-                    navJumpTarget = null
+                    if (navJumpRoute == route) navJumpRoute = null
                 }
             }
         }
@@ -382,30 +393,6 @@ fun AnimeTrackApp(
     // 当前主页面路由（供 MainOverlay 判断 TopBar/FAB 可见性）
     val currentMainRoute = mainPages.getOrNull(pagerState.targetPage)?.route ?: "home"
     val visibleMainPages = mainPages.map { it.route }
-
-    var lastPagerRoute by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(pagerState.currentPage, mainPages) {
-        // 跳转动画进行中不记录"途经页"：动画从 0 向 3 途经 page 2（看板）时
-        // currentPage 短暂变为 2，若此刻把 lastPagerRoute 污染为 schedule，
-        // 下方 mainPages 同步 effect 一旦重启就会 scrollToPage(2) 取消跳转，
-        // 表现为"点设置永远只停在看板"
-        if (navJumpTarget == null) {
-            lastPagerRoute = mainPages.getOrNull(pagerState.currentPage)?.route
-        }
-    }
-
-    LaunchedEffect(mainPages) {
-        val route = lastPagerRoute ?: return@LaunchedEffect
-        // 跳转进行中不做页面同步：scrollToPage 是无动画的即时跳转，以 Default
-        // 优先级取消进行中的 animateScrollToPage，把页面定死在中途页（看板）
-        if (navJumpTarget != null) return@LaunchedEffect
-        val newIndex = mainPages.indexOfFirst { it.route == route }
-        if (newIndex >= 0 && newIndex != pagerState.currentPage) {
-            AppLogManager.w("TabNav", "mainPages-sync scrollToPage($newIndex) route=$route page=${pagerState.currentPage}/${pagerState.targetPage}")
-            pagerState.scrollToPage(newIndex)
-        }
-    }
 
     // 涟漪展开动画
     LaunchedEffect(onboardingRevealCenter) {
@@ -923,6 +910,26 @@ fun AnimeTrackApp(
     }
 }
 
+@Composable
+internal fun rememberMainPager(
+    configuredPages: List<MainPage>,
+    pendingRoute: String? = null
+): Pair<State<List<MainPage>>, PagerState> {
+    val pages = remember { mutableStateOf(configuredPages) }
+    val pager = rememberPagerState(pageCount = { pages.value.size })
+    SideEffect {
+        val previousPages = pages.value
+        if (previousPages != configuredPages) {
+            // 用旧列表解析路由，再一起更新列表和目标页。二级页期间 Pager 可能还没挂载。
+            val route = pendingRoute ?: previousPages.getOrNull(pager.settledPage)?.route
+            val index = configuredPages.indexOfFirst { it.route == route }.coerceAtLeast(0)
+            pages.value = configuredPages
+            pager.requestScrollToPage(index)
+        }
+    }
+    return pages to pager
+}
+
 /**
  * 主屏幕：仅包含 Pager 内容。TopBar/BottomBar/FAB 已提升到 MainOverlay
  * （SharedTransitionLayout 外层）渲染，避免转场期间被共享元素 Overlay 遮盖。
@@ -1090,6 +1097,7 @@ private fun CapsuleNavLayout(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
+                key = { mainPages.getOrNull(it)?.route ?: it },
                 userScrollEnabled = isPagerScrollEnabled
             ) { page ->
                 MainPagerContent(
@@ -1203,6 +1211,7 @@ private fun BottomNavLayout(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
+                key = { mainPages.getOrNull(it)?.route ?: it },
                 userScrollEnabled = isPagerScrollEnabled
             ) { page ->
                 MainPagerContent(
