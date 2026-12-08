@@ -7,6 +7,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -49,12 +50,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +90,8 @@ import com.aiexile.animetrack.data.NavigationStyle
 import com.aiexile.animetrack.data.SettingsRepository
 import com.aiexile.animetrack.model.ThemeMode
 import com.aiexile.animetrack.ui.components.GlassEffectPreviewContent
+import com.aiexile.animetrack.ui.components.bouncyClickable
+import com.aiexile.animetrack.ui.components.previewNavIcons
 import com.aiexile.animetrack.ui.navigation.Routes
 import com.aiexile.animetrack.ui.theme.LocalChromeStyle
 import com.aiexile.animetrack.ui.theme.ThemePreset
@@ -96,6 +101,8 @@ import com.aiexile.animetrack.ui.components.BottomNavigationBar
 import com.aiexile.animetrack.ui.components.isCompactWidth
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,7 +125,8 @@ fun SettingsScreen(
     onNavigate: (String) -> Unit = {},
     settingsRepository: SettingsRepository? = null,
     settingsListState: LazyListState = rememberLazyListState(),
-    onNavigateToScreen: (String) -> Unit
+    onNavigateToScreen: (String) -> Unit,
+    onPagerScrollEnabledChange: (Boolean) -> Unit = {}
 ) {
     val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory())
     val tmdbApiKey by settingsViewModel.tmdbApiKey.collectAsStateWithLifecycle()
@@ -128,6 +136,8 @@ fun SettingsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var tileEditMode by remember { mutableStateOf(false) }
     val listState = if (searchActive) rememberLazyListState() else settingsListState
+    // 从子页返回时只有刚点开的那张卡播放入场缩放；切页签等不会触发
+    val entranceTileId = remember { settingsViewModel.consumeTileOpening() }
 
     // 进入编辑态时回到顶部，保证磁贴区完整可见（编辑时页面不可滚动）
     LaunchedEffect(tileEditMode) {
@@ -142,6 +152,14 @@ fun SettingsScreen(
     // 编辑布局时，返回键先退出编辑态
     BackHandler(enabled = tileEditMode && !searchActive) {
         tileEditMode = false
+    }
+
+    // 编辑布局时纵向列表已锁滚动，横向 Pager 也一并停用，避免拖拽中误切页签
+    LaunchedEffect(tileEditMode) {
+        onPagerScrollEnabledChange(!tileEditMode)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onPagerScrollEnabledChange(true) }
     }
 
     // 反馈新回复红点：登录态、SSE 监听与查询都在 ViewModel 里，页面恢复时刷新一次
@@ -328,6 +346,19 @@ fun SettingsScreen(
             repository.navigationLabelMode
                 .collectAsStateWithLifecycle(repository.cachedNavigationLabelMode()).value
         } ?: NavigationLabelMode.ICON_AND_TEXT
+        // 外观大卡预览底部导航：按用户实际开启的页签渲染真实图标
+        val showFavorites = settingsRepository?.let { repository ->
+            repository.showFavorites.collectAsStateWithLifecycle(false).value
+        } ?: false
+        val showTimeline = settingsRepository?.let { repository ->
+            repository.showTimeline.collectAsStateWithLifecycle(true).value
+        } ?: true
+        val showSchedule = settingsRepository?.let { repository ->
+            repository.showSchedule.collectAsStateWithLifecycle(true).value
+        } ?: true
+        val previewNavIconList = remember(showFavorites, showTimeline, showSchedule) {
+            previewNavIcons(showFavorites, showTimeline, showSchedule)
+        }
 
         // ---- 快捷入口：最近使用 + 状态推荐 ----
         val quickDestinations = remember(
@@ -607,7 +638,13 @@ fun SettingsScreen(
                             dataSubtitle = dataManageSubtitle,
                             playbackTitle = playbackTitle,
                             playbackSubtitle = playbackSubtitle,
-                            onNavigate = openQuickSetting,
+                            previewNavIcons = previewNavIconList,
+                            claimEntrance = settingsViewModel::claimBigTileEntrance,
+                            entranceTileId = entranceTileId,
+                            onTileClick = { tile ->
+                                settingsViewModel.markTileOpening(tile.id)
+                                openQuickSetting(tile.destination)
+                            },
                             onMove = { from, to ->
                                 val moved = tileOrder.removeAt(from)
                                 tileOrder.add(to, moved)
@@ -1003,7 +1040,10 @@ private fun SettingsTile(
     Surface(
         modifier = modifier
             .clip(shape)
-            .then(if (clickEnabled) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(
+                if (clickEnabled) Modifier.bouncyClickable(scaleDown = 0.95f, onClick = onClick)
+                else Modifier
+            ),
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
@@ -1128,6 +1168,7 @@ private fun BigSettingsTile(
     onClick: () -> Unit,
     editMode: Boolean,
     promoteHighlight: Boolean,
+    claimEntrance: () -> Boolean,
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true,
     meta: (@Composable () -> Unit)? = null,
@@ -1135,7 +1176,9 @@ private fun BigSettingsTile(
 ) {
     val shape = SquircleShape(24.dp)
     val colors = MaterialTheme.colorScheme
-    var entered by remember { mutableStateOf(false) }
+    // 入场弹跳每次进程只播一次：离开设置页、搜索进出、磁贴提升都不重播
+    val animateIn = remember { claimEntrance() }
+    var entered by remember { mutableStateOf(!animateIn) }
     LaunchedEffect(Unit) { entered = true }
     val popScale by animateFloatAsState(
         targetValue = if (entered) 1f else 0.9f,
@@ -1162,7 +1205,7 @@ private fun BigSettingsTile(
                 color = if (promoteHighlight) colors.primary else Color.Transparent,
                 shape = shape
             )
-            .then(if (clickEnabled) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(if (clickEnabled) Modifier.bouncyClickable(scaleDown = 0.97f, onClick = onClick) else Modifier),
         shape = shape,
         color = colors.surfaceContainerLow
     ) {
@@ -1201,13 +1244,6 @@ private fun BigSettingsTile(
                                 .background(colors.primaryContainer)
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         )
-                    } else if (!editMode) {
-                        Icon(
-                            painter = rememberAppIconPainter(AppIcon.KEYBOARD_ARROW_RIGHT),
-                            contentDescription = null,
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
                     }
                 }
                 Text(
@@ -1243,9 +1279,11 @@ private fun BigAppearanceTile(
     subtitle: String,
     chromeStyle: ChromeStyle,
     currentPreset: ThemePreset?,
+    previewNavIcons: List<AppIcon>,
     onClick: () -> Unit,
     editMode: Boolean,
     promoteHighlight: Boolean,
+    claimEntrance: () -> Boolean,
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true
 ) {
@@ -1255,6 +1293,7 @@ private fun BigAppearanceTile(
         onClick = onClick,
         editMode = editMode,
         promoteHighlight = promoteHighlight,
+        claimEntrance = claimEntrance,
         modifier = modifier,
         clickEnabled = clickEnabled,
         meta = { ThemePresetDots(currentPreset = currentPreset) }
@@ -1262,6 +1301,7 @@ private fun BigAppearanceTile(
         GlassEffectPreviewContent(
             style = chromeStyle,
             modifier = Modifier.fillMaxSize(),
+            previewNavIcons = previewNavIcons,
             backdropContent = { NeutralGlassBackdrop() }
         )
     }
@@ -1277,6 +1317,7 @@ private fun BigNavigationTile(
     onClick: () -> Unit,
     editMode: Boolean,
     promoteHighlight: Boolean,
+    claimEntrance: () -> Boolean,
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true
 ) {
@@ -1293,6 +1334,7 @@ private fun BigNavigationTile(
         onClick = onClick,
         editMode = editMode,
         promoteHighlight = promoteHighlight,
+        claimEntrance = claimEntrance,
         modifier = modifier,
         clickEnabled = clickEnabled,
         meta = {
@@ -1329,6 +1371,7 @@ private fun BigFeatureTile(
     onClick: () -> Unit,
     editMode: Boolean,
     promoteHighlight: Boolean,
+    claimEntrance: () -> Boolean,
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true
 ) {
@@ -1338,6 +1381,7 @@ private fun BigFeatureTile(
         onClick = onClick,
         editMode = editMode,
         promoteHighlight = promoteHighlight,
+        claimEntrance = claimEntrance,
         modifier = modifier,
         clickEnabled = clickEnabled,
         meta = {
@@ -1380,6 +1424,7 @@ private fun BigDataTile(
     onClick: () -> Unit,
     editMode: Boolean,
     promoteHighlight: Boolean,
+    claimEntrance: () -> Boolean,
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true
 ) {
@@ -1389,6 +1434,7 @@ private fun BigDataTile(
         onClick = onClick,
         editMode = editMode,
         promoteHighlight = promoteHighlight,
+        claimEntrance = claimEntrance,
         modifier = modifier,
         clickEnabled = clickEnabled,
         meta = {
@@ -1420,6 +1466,7 @@ private fun BigPlaybackTile(
     onClick: () -> Unit,
     editMode: Boolean,
     promoteHighlight: Boolean,
+    claimEntrance: () -> Boolean,
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true
 ) {
@@ -1429,6 +1476,7 @@ private fun BigPlaybackTile(
         onClick = onClick,
         editMode = editMode,
         promoteHighlight = promoteHighlight,
+        claimEntrance = claimEntrance,
         modifier = modifier,
         clickEnabled = clickEnabled,
         meta = {
@@ -2046,13 +2094,38 @@ private fun BentoReorderableGrid(
     dataSubtitle: String,
     playbackTitle: String,
     playbackSubtitle: String,
-    onNavigate: (QuickSettingDestination) -> Unit,
+    previewNavIcons: List<AppIcon>,
+    claimEntrance: () -> Boolean,
+    entranceTileId: String?,
+    onTileClick: (SettingsTileId) -> Unit,
     onMove: (Int, Int) -> Unit,
     onDragStopped: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
     val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    // 点击磁贴：先让被点的那张卡缩小，再进入子页；返回时同一张卡放大回来
+    var exitingTileId by remember { mutableStateOf<SettingsTileId?>(null) }
+    val openTile: (SettingsTileId) -> Unit = { tile ->
+        if (!editMode && exitingTileId == null) {
+            exitingTileId = tile
+            scope.launch {
+                delay(110)
+                exitingTileId = null
+                onTileClick(tile)
+            }
+        }
+    }
+    // 入场目标只在一小段时间内有效，避免搜索进出等重组让同一张卡反复播放
+    var activeEntranceTileId by remember { mutableStateOf(entranceTileId) }
+    LaunchedEffect(entranceTileId) {
+        activeEntranceTileId = entranceTileId
+        if (entranceTileId != null) {
+            delay(450)
+            activeEntranceTileId = null
+        }
+    }
     // 拖到首位时不立即换位，避免跨度变化让卡片脱手；松手后再提升为大卡
     var promoteCandidate by remember { mutableStateOf<SettingsTileId?>(null) }
     val reorderableState = rememberReorderableLazyGridState(gridState) { from, to ->
@@ -2060,7 +2133,7 @@ private fun BentoReorderableGrid(
             promoteCandidate = tiles.getOrNull(from.index)
         } else {
             promoteCandidate = null
-            onMove(from.index, to.index)
+            if (from.index != to.index) onMove(from.index, to.index)
         }
     }
     val bigHeight = 160.dp
@@ -2092,11 +2165,11 @@ private fun BentoReorderableGrid(
                             },
                             onDragStopped = {
                                 val candidate = promoteCandidate
+                                promoteCandidate = null
                                 if (candidate != null) {
                                     val fromIndex = tiles.indexOf(candidate)
                                     if (fromIndex > 0) onMove(fromIndex, 0)
                                 }
-                                promoteCandidate = null
                                 onDragStopped()
                             }
                         )
@@ -2117,13 +2190,31 @@ private fun BentoReorderableGrid(
                         ),
                         label = "tileDragScale"
                     )
+                    // 从子页返回时，刚刚点开的那张卡独立弹入
+                    var entranceStarted by remember(tileId) { mutableStateOf(false) }
+                    LaunchedEffect(tileId) { entranceStarted = true }
+                    val entranceScale by animateFloatAsState(
+                        targetValue = if (!entranceStarted && activeEntranceTileId == tileId.id) 0.9f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessLow
+                        ),
+                        label = "tileEntranceScale"
+                    )
+                    // 点击后仅被点的那张卡缩小，作为进入子页的退场动画
+                    val exitScale by animateFloatAsState(
+                        targetValue = if (exitingTileId == tileId) 0.9f else 1f,
+                        animationSpec = tween(durationMillis = 110),
+                        label = "tileExitScale"
+                    )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(if (isBig) Modifier.height(bigHeight) else Modifier)
                             .graphicsLayer {
-                                scaleX = dragScale
-                                scaleY = dragScale
+                                val scale = dragScale * entranceScale * exitScale
+                                scaleX = scale
+                                scaleY = scale
                                 alpha = if (isDragging) 0.9f else 1f
                             }
                     ) {
@@ -2134,9 +2225,11 @@ private fun BentoReorderableGrid(
                                     subtitle = appearanceSubtitle,
                                     chromeStyle = chromeStyle,
                                     currentPreset = currentPreset,
-                                    onClick = { onNavigate(QuickSettingDestination.APPEARANCE) },
+                                    previewNavIcons = previewNavIcons,
+                                    onClick = { openTile(tileId) },
                                     editMode = editMode,
                                     promoteHighlight = promoteCandidate != null,
+                                    claimEntrance = claimEntrance,
                                     modifier = Modifier.fillMaxWidth(),
                                     clickEnabled = clickEnabled
                                 )
@@ -2144,7 +2237,7 @@ private fun BentoReorderableGrid(
                                 AppearanceTile(
                                     title = appearanceTitle,
                                     subtitle = appearanceSubtitle,
-                                    onClick = { onNavigate(QuickSettingDestination.APPEARANCE) },
+                                    onClick = { openTile(tileId) },
                                     modifier = Modifier.fillMaxWidth(),
                                     dragHandleModifier = dragHandleModifier,
                                     clickEnabled = clickEnabled
@@ -2157,9 +2250,10 @@ private fun BentoReorderableGrid(
                                     navigationStyle = navigationStyle,
                                     labelMode = navigationLabelMode,
                                     fabLocation = fabLocation,
-                                    onClick = { onNavigate(QuickSettingDestination.NAVIGATION) },
+                                    onClick = { openTile(tileId) },
                                     editMode = editMode,
                                     promoteHighlight = promoteCandidate != null,
+                                    claimEntrance = claimEntrance,
                                     modifier = Modifier.fillMaxWidth(),
                                     clickEnabled = clickEnabled
                                 )
@@ -2170,7 +2264,7 @@ private fun BentoReorderableGrid(
                                     navigationStyle = navigationStyle,
                                     labelMode = navigationLabelMode,
                                     fabLocation = fabLocation,
-                                    onClick = { onNavigate(QuickSettingDestination.NAVIGATION) },
+                                    onClick = { openTile(tileId) },
                                     modifier = Modifier.fillMaxWidth(),
                                     dragHandleModifier = dragHandleModifier,
                                     clickEnabled = clickEnabled
@@ -2180,9 +2274,10 @@ private fun BentoReorderableGrid(
                                 BigFeatureTile(
                                     title = featuresTitle,
                                     subtitle = featuresSubtitle,
-                                    onClick = { onNavigate(QuickSettingDestination.FEATURES) },
+                                    onClick = { openTile(tileId) },
                                     editMode = editMode,
                                     promoteHighlight = promoteCandidate != null,
+                                    claimEntrance = claimEntrance,
                                     modifier = Modifier.fillMaxWidth(),
                                     clickEnabled = clickEnabled
                                 )
@@ -2190,7 +2285,7 @@ private fun BentoReorderableGrid(
                                 FeatureTile(
                                     title = featuresTitle,
                                     subtitle = featuresSubtitle,
-                                    onClick = { onNavigate(QuickSettingDestination.FEATURES) },
+                                    onClick = { openTile(tileId) },
                                     modifier = Modifier.fillMaxWidth(),
                                     dragHandleModifier = dragHandleModifier,
                                     clickEnabled = clickEnabled
@@ -2200,9 +2295,10 @@ private fun BentoReorderableGrid(
                                 BigDataTile(
                                     title = dataTitle,
                                     subtitle = dataSubtitle,
-                                    onClick = { onNavigate(QuickSettingDestination.DATA) },
+                                    onClick = { openTile(tileId) },
                                     editMode = editMode,
                                     promoteHighlight = promoteCandidate != null,
+                                    claimEntrance = claimEntrance,
                                     modifier = Modifier.fillMaxWidth(),
                                     clickEnabled = clickEnabled
                                 )
@@ -2210,7 +2306,7 @@ private fun BentoReorderableGrid(
                                 DataTile(
                                     title = dataTitle,
                                     subtitle = dataSubtitle,
-                                    onClick = { onNavigate(QuickSettingDestination.DATA) },
+                                    onClick = { openTile(tileId) },
                                     modifier = Modifier.fillMaxWidth(),
                                     dragHandleModifier = dragHandleModifier,
                                     clickEnabled = clickEnabled
@@ -2220,9 +2316,10 @@ private fun BentoReorderableGrid(
                                 BigPlaybackTile(
                                     title = playbackTitle,
                                     subtitle = playbackSubtitle,
-                                    onClick = { onNavigate(QuickSettingDestination.PLAYBACK) },
+                                    onClick = { openTile(tileId) },
                                     editMode = editMode,
                                     promoteHighlight = promoteCandidate != null,
+                                    claimEntrance = claimEntrance,
                                     modifier = Modifier.fillMaxWidth(),
                                     clickEnabled = clickEnabled
                                 )
@@ -2230,7 +2327,7 @@ private fun BentoReorderableGrid(
                                 PlaybackTile(
                                     title = playbackTitle,
                                     subtitle = playbackSubtitle,
-                                    onClick = { onNavigate(QuickSettingDestination.PLAYBACK) },
+                                    onClick = { openTile(tileId) },
                                     modifier = Modifier.fillMaxWidth(),
                                     dragHandleModifier = dragHandleModifier,
                                     clickEnabled = clickEnabled
@@ -2368,6 +2465,13 @@ private fun SearchSettingResultItem(
     } else {
         quickDestinationForRoute(item.route)?.icon ?: AppIcon.SETTINGS
     }
+    // 跳转提示：直接标出结果将跳转到哪个设置页
+    val destinationTitleRes = when {
+        item.route == SETTINGS_MAIN_ROUTE && item.key == "tmdb" ->
+            QuickSettingDestination.TMDB.titleRes
+        item.route == Routes.PRIVACY_POLICY -> R.string.settings_privacy_policy
+        else -> quickDestinationForRoute(item.route)?.titleRes
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2416,6 +2520,19 @@ private fun SearchSettingResultItem(
                     modifier = Modifier.padding(top = 3.dp)
                 )
             }
+        }
+        destinationTitleRes?.let { titleRes ->
+            Text(
+                text = stringResource(titleRes),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(end = 6.dp)
+                    .widthIn(max = 96.dp)
+            )
         }
         Icon(
             painter = rememberAppIconPainter(AppIcon.KEYBOARD_ARROW_RIGHT),

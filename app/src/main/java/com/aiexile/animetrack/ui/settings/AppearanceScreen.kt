@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import com.aiexile.animetrack.ui.components.AppSwitch
 import com.aiexile.animetrack.ui.components.GlassEffectPreviewCard
 import com.aiexile.animetrack.ui.components.GlassEffectPreviewContent
 import com.aiexile.animetrack.ui.components.IconPackPreviewCard
+import com.aiexile.animetrack.ui.components.previewNavIcons
 import com.aiexile.animetrack.ui.components.chrome.AppScaffold
 import com.aiexile.animetrack.ui.components.chrome.chromeSupportsBlur
 import com.aiexile.animetrack.ui.icons.AppIcon
@@ -119,6 +121,13 @@ fun AppearanceScreen(
     val showDarkStyleSelector = currentThemeMode == ThemeMode.DARK ||
             (currentThemeMode == ThemeMode.SYSTEM && systemDarkTheme)
     val currentIconPack by settingsRepository.iconPack.collectAsStateWithLifecycle(settingsRepository.cachedIconPack())
+    // 预览底部导航：按用户实际开启的页签渲染真实图标
+    val showFavorites by settingsRepository.showFavorites.collectAsStateWithLifecycle(false)
+    val showTimeline by settingsRepository.showTimeline.collectAsStateWithLifecycle(true)
+    val showSchedule by settingsRepository.showSchedule.collectAsStateWithLifecycle(true)
+    val previewNavIconList = remember(showFavorites, showTimeline, showSchedule) {
+        previewNavIcons(showFavorites, showTimeline, showSchedule)
+    }
     // 界面外壳材质档位：初始值取同步缓存，避免首帧闪变
     val chromeStyle by settingsRepository.chromeStyle.collectAsStateWithLifecycle(settingsRepository.cachedChromeStyle())
     // 导航栏「背景模糊」开关：初始值取同步缓存，避免首帧闪变；液态玻璃 / 高级模糊档共用
@@ -252,7 +261,10 @@ fun AppearanceScreen(
                                 scope.launch { settingsRepository.setChromeStyle(ChromeStyle.STANDARD) }
                             }
                         ) {
-                            GlassEffectPreviewContent(style = ChromeStyle.STANDARD)
+                            GlassEffectPreviewContent(
+                                style = ChromeStyle.STANDARD,
+                                previewNavIcons = previewNavIconList
+                            )
                         }
                         GlassEffectPreviewCard(
                             modifier = Modifier
@@ -264,7 +276,10 @@ fun AppearanceScreen(
                                 scope.launch { settingsRepository.setChromeStyle(ChromeStyle.HAZE) }
                             }
                         ) {
-                            GlassEffectPreviewContent(style = ChromeStyle.HAZE)
+                            GlassEffectPreviewContent(
+                                style = ChromeStyle.HAZE,
+                                previewNavIcons = previewNavIconList
+                            )
                         }
                         GlassEffectPreviewCard(
                             modifier = Modifier
@@ -276,7 +291,10 @@ fun AppearanceScreen(
                                 scope.launch { settingsRepository.setChromeStyle(ChromeStyle.LIQUID_GLASS) }
                             }
                         ) {
-                            GlassEffectPreviewContent(style = ChromeStyle.LIQUID_GLASS)
+                            GlassEffectPreviewContent(
+                                style = ChromeStyle.LIQUID_GLASS,
+                                previewNavIcons = previewNavIconList
+                            )
                         }
                     }
                     // 「导航栏背景模糊」由两种玻璃档共用，标准档不渲染此背景

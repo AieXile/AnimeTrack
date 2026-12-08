@@ -30,6 +30,7 @@ import com.aiexile.animetrack.data.ChromeStyle
 import com.aiexile.animetrack.ui.components.chrome.LocalAdvancedBlurConfig
 import com.aiexile.animetrack.ui.icons.AppIcon
 import com.aiexile.animetrack.ui.icons.IconPack
+import com.aiexile.animetrack.ui.icons.rememberAppIconPainter
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -161,6 +162,7 @@ fun GlassEffectPreviewCard(
 fun GlassEffectPreviewContent(
     style: ChromeStyle,
     modifier: Modifier = Modifier,
+    previewNavIcons: List<AppIcon> = defaultPreviewNavIcons,
     backdropContent: @Composable () -> Unit = { GlassPreviewBackground() }
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -204,7 +206,7 @@ fun GlassEffectPreviewContent(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GlassPreviewTabs()
+                    GlassPreviewTabs(icons = previewNavIcons)
                 }
             }
         }
@@ -242,7 +244,7 @@ fun GlassEffectPreviewContent(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GlassPreviewTabs()
+                    GlassPreviewTabs(icons = previewNavIcons)
                 }
             }
         }
@@ -270,7 +272,7 @@ fun GlassEffectPreviewContent(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    GlassPreviewTabs()
+                    GlassPreviewTabs(icons = previewNavIcons)
                 }
             }
         }
@@ -325,19 +327,38 @@ private fun GlassPreviewBackground(modifier: Modifier = Modifier) {
     }
 }
 
-/** 玻璃效果预览胶囊内的 Tab 点：首项主色，其余半透明 */
+/** 预览底部导航的默认图标：与默认开启的页签一致 */
+private val defaultPreviewNavIcons = listOf(
+    AppIcon.HOME,
+    AppIcon.CALENDAR_VIEW_DAY,
+    AppIcon.CALENDAR_CLOCK,
+    AppIcon.SETTINGS
+)
+
+/** 按用户实际开启的页签生成预览导航图标（首页与设置恒显示）。 */
+fun previewNavIcons(
+    showFavorites: Boolean,
+    showTimeline: Boolean,
+    showSchedule: Boolean
+): List<AppIcon> = buildList {
+    add(AppIcon.HOME)
+    if (showFavorites) add(AppIcon.FAVORITE)
+    if (showTimeline) add(AppIcon.CALENDAR_VIEW_DAY)
+    if (showSchedule) add(AppIcon.CALENDAR_CLOCK)
+    add(AppIcon.SETTINGS)
+}
+
+/** 玻璃效果预览胶囊内的导航图标：首项主色，其余半透明 */
 @Composable
-private fun GlassPreviewTabs() {
+private fun GlassPreviewTabs(icons: List<AppIcon>) {
     val colorScheme = MaterialTheme.colorScheme
-    repeat(4) { index ->
-        Box(
-            modifier = Modifier
-                .size(4.dp)
-                .clip(CircleShape)
-                .background(
-                    if (index == 0) colorScheme.primary
-                    else colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                )
+    icons.forEachIndexed { index, icon ->
+        Icon(
+            painter = rememberAppIconPainter(icon),
+            contentDescription = null,
+            tint = if (index == 0) colorScheme.primary
+            else colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+            modifier = Modifier.size(10.dp)
         )
     }
 }

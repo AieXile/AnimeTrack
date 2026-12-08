@@ -106,6 +106,32 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setSettingsTileOrder(ids) }
     }
 
+    private var bigTileEntranceClaimed = false
+
+    /**
+     * Bento 大卡的入场弹跳只在首次进入设置页时播放一次：
+     * 首个组合的大卡领取播放资格，之后的页面切换、搜索进出、磁贴提升都不再重播。
+     */
+    fun claimBigTileEntrance(): Boolean {
+        if (bigTileEntranceClaimed) return false
+        bigTileEntranceClaimed = true
+        return true
+    }
+
+    private var pendingTileAnimationId: String? = null
+
+    /** 记录刚刚点开的磁贴：返回设置页时只让这张卡播放入场缩放。 */
+    fun markTileOpening(id: String) {
+        pendingTileAnimationId = id
+    }
+
+    /** 消费一次返回动画目标：切页签等非子页返回不会重复播放。 */
+    fun consumeTileOpening(): String? {
+        val id = pendingTileAnimationId
+        pendingTileAnimationId = null
+        return id
+    }
+
     /** 页面恢复时刷新「反馈有新回复」红点（与原实现一致：登录态才查） */
     fun refreshFeedbackUnread() {
         viewModelScope.launch {

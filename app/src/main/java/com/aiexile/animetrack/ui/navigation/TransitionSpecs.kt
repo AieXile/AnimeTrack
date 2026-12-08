@@ -69,6 +69,18 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.enterFromSettings(
             animationSpec = tween(durationMillis = ANIM_DURATION, delayMillis = 80, easing = ANIM_EASING)
         )
 
+/** 主设置页 → 子页面：主设置页只淡出。
+ *  整页缩放会让视觉重心落在设置页的大卡上，点任何小卡都像「大卡在播退出动效」。 */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.exitMainSettings() =
+    fadeOut(targetAlpha = 0.7f, animationSpec = fadeSpec)
+
+/** 子页面 → 主设置页：只淡入，避免大卡看起来被重新放大一次 */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.enterMainSettings() =
+    fadeIn(
+        initialAlpha = 0.0f,
+        animationSpec = tween(durationMillis = ANIM_DURATION, easing = ANIM_EASING)
+    )
+
 /** 设置页返回时退出动画：向右滑出 */
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.exitToSettings() =
     slideOutOfContainer(
@@ -198,7 +210,7 @@ fun AnimatedContentTransitionScope<NavBackStackEntry>.enterTransition(): EnterTr
 
         // 设置子页面 → 主页
         isSettingsSubRoute(fromRoute) && isMainRoute(toRoute) ->
-            enterFromSettings()
+            enterMainSettings()
 
         // 设置子页面之间的过渡（如从 Login 返回时经过其他设置页）
         isSettingsSubRoute(fromRoute) && isSettingsSubRoute(toRoute) ->
@@ -246,7 +258,7 @@ fun AnimatedContentTransitionScope<NavBackStackEntry>.exitTransition(): ExitTran
 
         // 主页 → 设置子页面
         isMainRoute(fromRoute) && isSettingsSubRoute(toRoute) ->
-            exitSettings()
+            exitMainSettings()
 
         // 设置子页面 → 主页
         isSettingsSubRoute(fromRoute) && isMainRoute(toRoute) ->

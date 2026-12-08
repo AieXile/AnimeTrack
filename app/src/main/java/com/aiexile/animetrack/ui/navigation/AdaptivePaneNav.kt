@@ -245,6 +245,7 @@ internal fun SideNavLayout(
     hazeState: HazeState,
     navBackdrop: LayerBackdrop,
     onNavigateToScreen: (String) -> Unit,
+    onPagerScrollEnabledChange: (Boolean) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope
 ) {
@@ -297,6 +298,7 @@ internal fun SideNavLayout(
                     bilibiliAuthManager = bilibiliAuthManager,
                     userAuthManager = userAuthManager,
                     onNavigateToScreen = onNavigateToScreen,
+                    onPagerScrollEnabledChange = onPagerScrollEnabledChange,
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope,
                     isPaneOpen = isPaneOpen

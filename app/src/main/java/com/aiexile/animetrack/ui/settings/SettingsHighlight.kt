@@ -6,6 +6,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,7 +52,7 @@ object SettingsHighlightBus {
  * 高亮持续 [durationMillis] 后自动消除。
  */
 @Composable
-fun rememberSettingsHighlight(route: String, durationMillis: Long = 2000L): String? {
+fun rememberSettingsHighlight(route: String, durationMillis: Long = 2600L): String? {
     var highlightKey by remember { mutableStateOf(SettingsHighlightBus.consume(route)) }
     LaunchedEffect(highlightKey) {
         if (highlightKey != null) {
@@ -79,8 +80,14 @@ fun rememberHighlightModifier(itemKey: String?, highlightKey: String?): Modifier
         ),
         label = "highlightAlpha"
     )
-    return Modifier.background(
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = alpha),
-        shape = SquircleShape(10.dp)
-    )
+    return Modifier
+        .background(
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = alpha),
+            shape = SquircleShape(10.dp)
+        )
+        .border(
+            width = 1.5.dp,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = alpha),
+            shape = SquircleShape(10.dp)
+        )
 }

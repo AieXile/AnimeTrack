@@ -655,6 +655,7 @@ fun AnimeTrackApp(
                         hazeState = hazeState,
                         navBackdrop = navBackdrop,
                         onNavigateToScreen = onNavigateToScreen,
+                        onPagerScrollEnabledChange = { isPagerScrollEnabled.value = it },
                         sharedTransitionScope = this@SharedTransitionLayout,
                         animatedVisibilityScope = this@composable
                     )
@@ -938,6 +939,7 @@ private fun MainScreen(
     hazeState: HazeState,
     navBackdrop: LayerBackdrop,
     onNavigateToScreen: (String) -> Unit,
+    onPagerScrollEnabledChange: (Boolean) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope
 ) {
@@ -968,6 +970,7 @@ private fun MainScreen(
             hazeState = hazeState,
             navBackdrop = navBackdrop,
             onNavigateToScreen = onNavigateToScreen,
+            onPagerScrollEnabledChange = onPagerScrollEnabledChange,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope
         )
@@ -988,6 +991,7 @@ private fun MainScreen(
             hazeState = hazeState,
             navBackdrop = navBackdrop,
             onNavigateToScreen = onNavigateToScreen,
+            onPagerScrollEnabledChange = onPagerScrollEnabledChange,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope
         )
@@ -1008,6 +1012,7 @@ private fun MainScreen(
             hazeState = hazeState,
             navBackdrop = navBackdrop,
             onNavigateToScreen = onNavigateToScreen,
+            onPagerScrollEnabledChange = onPagerScrollEnabledChange,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope
         )
@@ -1039,6 +1044,7 @@ private fun CapsuleNavLayout(
     hazeState: HazeState,
     navBackdrop: LayerBackdrop,
     onNavigateToScreen: (String) -> Unit,
+    onPagerScrollEnabledChange: (Boolean) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope
 ) {
@@ -1092,6 +1098,7 @@ private fun CapsuleNavLayout(
                     bilibiliAuthManager = bilibiliAuthManager,
                     userAuthManager = userAuthManager,
                     onNavigateToScreen = onNavigateToScreen,
+                    onPagerScrollEnabledChange = onPagerScrollEnabledChange,
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope
                 )
@@ -1145,6 +1152,7 @@ private fun BottomNavLayout(
     hazeState: HazeState,
     navBackdrop: LayerBackdrop,
     onNavigateToScreen: (String) -> Unit,
+    onPagerScrollEnabledChange: (Boolean) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope
 ) {
@@ -1203,6 +1211,7 @@ private fun BottomNavLayout(
                     bilibiliAuthManager = bilibiliAuthManager,
                     userAuthManager = userAuthManager,
                     onNavigateToScreen = onNavigateToScreen,
+                    onPagerScrollEnabledChange = onPagerScrollEnabledChange,
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope
                 )
@@ -1230,6 +1239,7 @@ internal fun MainPagerContent(
     bilibiliAuthManager: BilibiliAuthManager,
     userAuthManager: UserAuthManager,
     onNavigateToScreen: (String) -> Unit,
+    onPagerScrollEnabledChange: (Boolean) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     isPaneOpen: Boolean = false
@@ -1312,7 +1322,8 @@ internal fun MainPagerContent(
             onNavigate = { },
             settingsRepository = settingsRepository,
             settingsListState = settingsListState,
-            onNavigateToScreen = onNavigateToScreen
+            onNavigateToScreen = onNavigateToScreen,
+            onPagerScrollEnabledChange = onPagerScrollEnabledChange
         )
     }
 }
