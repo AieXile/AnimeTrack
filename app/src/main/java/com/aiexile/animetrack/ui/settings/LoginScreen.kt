@@ -21,7 +21,6 @@ import com.aiexile.animetrack.ui.components.SquircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import com.aiexile.animetrack.ui.components.AppSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -163,32 +162,14 @@ fun LoginScreen(
                 )
             }
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .then(rememberHighlightModifier("hide_avatar", highlightKey)),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.login_screen_hide_avatar),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.login_screen_hide_avatar_desc),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    AppSwitch(
-                        checked = hideAvatar,
-                        onCheckedChange = { scope.launch { settingsRepository?.setHideBangumiAvatar(it) } }
-                    )
-                }
+                SettingsCheckTile(
+                    title = stringResource(R.string.login_screen_hide_avatar),
+                    description = stringResource(R.string.login_screen_hide_avatar_desc),
+                    icon = AppIcon.ACCOUNT_CIRCLE,
+                    checked = hideAvatar,
+                    onChange = { scope.launch { settingsRepository?.setHideBangumiAvatar(it) } },
+                    modifier = Modifier.fillMaxWidth().then(rememberHighlightModifier("hide_avatar", highlightKey))
+                )
             }
         }
     }

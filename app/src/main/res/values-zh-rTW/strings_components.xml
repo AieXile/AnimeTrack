@@ -102,7 +102,7 @@
     <string name="player_episodes">選集</string>
 
     <!-- 影片播放聚合頁 -->
-    <string name="settings_playback">影片播放</string>
+    <string name="settings_playback">播放與媒體</string>
     <string name="settings_playback_subtitle">本機媒體庫、網頁播放與播放器設定</string>
     <string name="player_section_watch">瀏覽與播放</string>
     <string name="player_local_media_subtitle">新增影片資料夾並瀏覽本機影片</string>

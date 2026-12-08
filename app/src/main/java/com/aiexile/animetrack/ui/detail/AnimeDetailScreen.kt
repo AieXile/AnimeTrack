@@ -60,6 +60,7 @@ import com.aiexile.animetrack.ui.components.CapsuleSegmentedButton
 import com.aiexile.animetrack.ui.components.SquircleShape
 import com.aiexile.animetrack.ui.components.isExpandedWidth
 import com.aiexile.animetrack.ui.components.rememberSharedCoverClipShape
+import com.aiexile.animetrack.ui.components.clipCover
 import com.aiexile.animetrack.ui.components.rememberSharedCoverBadgeAlpha
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -106,6 +107,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1199,6 +1201,7 @@ private fun AnimeDetailContent(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 val enableSharedCover = sharedTransitionScope != null && animatedVisibilityScope != null
+                val homeCoverFlight = sharedKeyPrefix.isEmpty() && !isPlayerCoverTransition
                 // 封面共享元素状态：同时供 sharedElement 与飞行小角标的
                 // "是否真的匹配到卡片"判定（无匹配时角标不显示，避免从
                 // 无共享元素的入口进入详情时封面角标闪现一次）
@@ -1221,6 +1224,7 @@ private fun AnimeDetailContent(
                         animatedVisibilityScope = animatedVisibilityScope!!,
                         cornerRadius = CardCornerRadius,
                         detailSide = true,
+                        homeFlight = homeCoverFlight,
                         animationActive = {
                             sharedTransitionScope!!.isTransitionActive &&
                                 coverContentState!!.isMatchFound &&
@@ -1256,7 +1260,10 @@ private fun AnimeDetailContent(
                                 Modifier
                             }
                         )
-                        .clip(sharedCoverClipShape)
+                        .clipCover(
+                            sharedCoverClipShape,
+                            inSharedLayer = enableSharedCover && homeCoverFlight
+                        )
                 ) {
                     val displayCoverUrl = if (editState.isEditing) editState.localCoverUri ?: editState.coverUrl else anime.coverUrl
 
@@ -1283,7 +1290,7 @@ private fun AnimeDetailContent(
                                 )
                             } else {
                                 EmptyCoverPlaceholder(
-                                    shape = coverClipShape
+                                    shape = RectangleShape
                                 )
                             }
                         }
@@ -1305,7 +1312,7 @@ private fun AnimeDetailContent(
                             )
                         } else {
                             EmptyCoverPlaceholder(
-                                shape = coverClipShape
+                                shape = RectangleShape
                             )
                         }
                     }

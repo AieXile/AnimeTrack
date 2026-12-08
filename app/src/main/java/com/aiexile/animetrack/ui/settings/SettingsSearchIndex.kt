@@ -22,9 +22,6 @@ data class SearchableSetting(
     val keywords: List<String> = emptyList()
 )
 
-/** 设置主页路由（用于 TMDB API Key 弹窗等主页内条目） */
-const val SETTINGS_MAIN_ROUTE = "settings"
-
 /**
  * 模糊匹配：原文包含（忽略大小写）、拼音全拼、拼音首字母任一命中即匹配。
  * 如「zt」/「zhuti」/「主题」均可命中「主题配色」。
@@ -65,6 +62,52 @@ val settingsSearchIndex: List<SearchableSetting> = listOf(
         route = Routes.MEDIA_LIBRARY, key = null,
         titleRes = R.string.media_library_title, descRes = R.string.media_library_subtitle,
         keywords = listOf("媒体库", "番剧库", "聚合", "media library")
+    ),
+    SearchableSetting(
+        route = Routes.PLAYER_SETTINGS, key = "default_speed",
+        titleRes = R.string.player_settings_default_speed,
+        keywords = listOf("倍速", "playback speed")
+    ),
+    SearchableSetting(
+        route = Routes.PLAYER_SETTINGS, key = "long_press_speed",
+        titleRes = R.string.player_settings_long_press_speed,
+        descRes = R.string.player_settings_long_press_speed_hint,
+        keywords = listOf("倍速", "playback speed")
+    ),
+    SearchableSetting(
+        route = Routes.PLAYER_SETTINGS, key = "scale",
+        titleRes = R.string.player_settings_default_video_scale,
+        keywords = listOf("画面比例", "aspect ratio")
+    ),
+    SearchableSetting(
+        route = Routes.PLAYER_SETTINGS, key = "landscape",
+        titleRes = R.string.player_auto_landscape,
+        descRes = R.string.player_settings_auto_landscape_hint,
+        keywords = listOf("横屏", "rotation")
+    ),
+    SearchableSetting(
+        route = Routes.PLAYER_SETTINGS, key = "hardware",
+        titleRes = R.string.player_settings_hardware_acceleration,
+        descRes = R.string.player_settings_hardware_acceleration_hint,
+        keywords = listOf("硬件解码", "hardware decoding")
+    ),
+    SearchableSetting(
+        route = Routes.PLAYER_SETTINGS, key = "remember_position",
+        titleRes = R.string.player_settings_remember_position,
+        descRes = R.string.player_settings_remember_position_hint,
+        keywords = listOf("续播", "resume")
+    ),
+    SearchableSetting(
+        route = Routes.PLAYER_SETTINGS, key = "auto_next",
+        titleRes = R.string.player_settings_auto_play_next,
+        descRes = R.string.player_settings_auto_play_next_hint,
+        keywords = listOf("连播", "play next")
+    ),
+    SearchableSetting(
+        route = Routes.PLAYER_SETTINGS, key = "update_progress",
+        titleRes = R.string.player_settings_update_progress,
+        descRes = R.string.player_settings_update_progress_hint,
+        keywords = listOf("进度", "watch progress")
     ),
     // ---- 登录 ----
     SearchableSetting(
@@ -127,12 +170,12 @@ val settingsSearchIndex: List<SearchableSetting> = listOf(
 
     // ---- 字体 ----
     SearchableSetting(
-        route = Routes.FONT_SETTINGS, key = "font",
+        route = Routes.APPEARANCE, key = "font",
         titleRes = R.string.font_title, descRes = R.string.font_select_font,
         keywords = listOf("系统字体", "MiSans", "自定义字体", "本机字体", "font")
     ),
     SearchableSetting(
-        route = Routes.FONT_SETTINGS, key = "device_font",
+        route = Routes.APPEARANCE, key = "device_font",
         titleRes = R.string.font_device_title, descRes = R.string.font_device_subtitle,
         keywords = listOf(
             "本机字体", "系统已安装字体", "设备字体", "导入字体", "ttf", "字体文件",
@@ -140,7 +183,7 @@ val settingsSearchIndex: List<SearchableSetting> = listOf(
         )
     ),
     SearchableSetting(
-        route = Routes.FONT_SETTINGS, key = "language",
+        route = Routes.APPEARANCE, key = "language",
         titleRes = R.string.font_language_title, descRes = R.string.font_language_subtitle,
         keywords = listOf("切换语言", "简体中文", "English", "language")
     ),
@@ -240,24 +283,24 @@ val settingsSearchIndex: List<SearchableSetting> = listOf(
         keywords = listOf("系列", "折叠", "同系列")
     ),
     SearchableSetting(
-        route = Routes.FEATURES, key = "card_cover_fully_rounded",
+        route = Routes.APPEARANCE, key = "card_cover_fully_rounded",
         titleRes = R.string.features_card_cover_fully_rounded,
         descRes = R.string.features_card_cover_fully_rounded_desc,
         keywords = listOf("封面", "圆角", "卡片", "底部", "显示", "cover", "corner", "rounded")
     ),
     SearchableSetting(
-        route = Routes.FEATURES, key = "status_badge_transition",
+        route = Routes.APPEARANCE, key = "status_badge_transition",
         titleRes = R.string.features_status_badge_transition,
         descRes = R.string.features_status_badge_transition_desc,
         keywords = listOf("状态角标", "角标", "转场", "动画", "飞出", "封面", "badge", "transition")
     ),
     SearchableSetting(
-        route = Routes.FEATURES, key = "card_info_left",
+        route = Routes.APPEARANCE, key = "card_info_left",
         titleRes = R.string.features_card_info_left, descRes = R.string.features_card_info_left_desc,
         keywords = listOf("卡片", "显示内容", "放送时间", "播出时间", "评分", "进度")
     ),
     SearchableSetting(
-        route = Routes.FEATURES, key = "card_info_right",
+        route = Routes.APPEARANCE, key = "card_info_right",
         titleRes = R.string.features_card_info_right, descRes = R.string.features_card_info_right_desc,
         keywords = listOf("卡片", "显示内容", "放送时间", "播出时间", "评分", "进度")
     ),
@@ -277,26 +320,31 @@ val settingsSearchIndex: List<SearchableSetting> = listOf(
         keywords = listOf("评分标准", "评分来源", "手动评分", "tmdb", "rating")
     ),
     SearchableSetting(
-        route = Routes.FEATURES, key = "crash_report",
+        route = Routes.SETTINGS_HELP, key = "crash_report",
         titleRes = R.string.features_crash_report, descRes = R.string.features_crash_report_desc,
         keywords = listOf("崩溃", "崩溃追踪", "上报", "诊断", "帮助改进", "稳定性", "crash")
     ),
 
     // ---- 外部播放 ----
     SearchableSetting(
-        route = Routes.FEATURES, key = "external_player_entry",
+        route = Routes.PLAYER_SETTINGS, key = "external_player_entry",
         titleRes = R.string.features_external_player_visible,
         descRes = R.string.features_external_player_visible_desc,
         keywords = listOf("外部播放", "播放按钮", "详情页", "本地播放", "WebDAV", "网页播放", "external", "player")
     ),
     SearchableSetting(
-        route = Routes.FEATURES, key = "external_play_mode",
+        route = Routes.PLAYER_SETTINGS, key = "external_play_mode",
         titleRes = R.string.features_external_play_mode,
         descRes = R.string.features_external_play_mode_desc,
         keywords = listOf("播放应用", "内置播放器", "默认播放器", "自动", "Animeko", "哔哩哔哩", "B站", "bilibili", "player")
     ),
 
-    // ---- 代理 ----
+    // ---- 网络与数据源 ----
+    SearchableSetting(
+        route = Routes.BANGUMI_PROXY, key = "mirror",
+        titleRes = R.string.bangumi_mirror_enable, descRes = R.string.bangumi_mirror_desc,
+        keywords = listOf("镜像", "資料源", "Bangumi", "mirror")
+    ),
     SearchableSetting(
         route = Routes.BANGUMI_PROXY, key = "reverse_proxy",
         titleRes = R.string.bangumi_proxy_reverse_group, descRes = R.string.bangumi_proxy_enable_reverse,
@@ -318,6 +366,16 @@ val settingsSearchIndex: List<SearchableSetting> = listOf(
         route = Routes.DATA_MANAGE, key = "export",
         titleRes = R.string.data_manage_export_data, descRes = R.string.data_manage_export_data_subtitle,
         keywords = listOf("导出", "备份")
+    ),
+    SearchableSetting(
+        route = Routes.DATA_MANAGE, key = "backfill",
+        titleRes = R.string.data_manage_backfill_info, descRes = R.string.data_manage_backfill_info_subtitle,
+        keywords = listOf("补全", "補全", "metadata")
+    ),
+    SearchableSetting(
+        route = Routes.DATA_MANAGE, key = "duplicate_cleanup",
+        titleRes = R.string.duplicate_cleanup_title, descRes = R.string.duplicate_cleanup_entry_subtitle,
+        keywords = listOf("查重", "清理", "duplicates")
     ),
     SearchableSetting(
         route = Routes.WEBDAV_SYNC, key = null,
@@ -344,9 +402,9 @@ val settingsSearchIndex: List<SearchableSetting> = listOf(
         keywords = listOf("桌面组件", "小组件", "widget", "放送", "统计", "桌面", "刷新")
     ),
 
-    // ---- TMDB API Key（设置主页弹窗） ----
+    // ---- TMDB API Key ----
     SearchableSetting(
-        route = SETTINGS_MAIN_ROUTE, key = "tmdb",
+        route = Routes.BANGUMI_PROXY, key = "tmdb",
         titleRes = R.string.settings_tmdb_api_key, descRes = R.string.settings_tmdb_api_key_desc,
         keywords = listOf("刮削", "元数据", "tmdb", "api", "key")
     ),
@@ -358,6 +416,11 @@ val settingsSearchIndex: List<SearchableSetting> = listOf(
         keywords = listOf("反馈", "建议", "问题", "意见", "聊天", "feedback", "report")
     ),
 
+    SearchableSetting(
+        route = Routes.DEVELOPER_NOTES, key = null,
+        titleRes = R.string.developer_notes_title, descRes = R.string.developer_notes_subtitle,
+        keywords = listOf("开发者", "開發者", "开发笔记", "短文", "developer notes")
+    ),
     // ---- 关于 ----
     SearchableSetting(
         route = Routes.ABOUT, key = null,

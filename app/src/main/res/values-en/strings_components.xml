@@ -102,7 +102,7 @@
     <string name="player_episodes">Episodes</string>
 
     <!-- Video playback hub -->
-    <string name="settings_playback">Video Playback</string>
+    <string name="settings_playback">Playback &amp; media</string>
     <string name="settings_playback_subtitle">Local library, web playback, and player settings</string>
     <string name="player_section_watch">Browse and Play</string>
     <string name="player_local_media_subtitle">Add folders and browse local videos</string>

@@ -4,6 +4,9 @@ import android.graphics.Bitmap
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -31,24 +34,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyGridItemInfo
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import com.aiexile.animetrack.ui.components.AppOutlinedTextField
 import com.aiexile.animetrack.ui.components.SquircleShape
 import com.aiexile.animetrack.ui.components.chrome.AppScaffold
-import com.aiexile.animetrack.ui.components.dialogBlurBehind
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -57,21 +58,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,12 +109,13 @@ import com.aiexile.animetrack.ui.theme.availableThemePresets
 import com.aiexile.animetrack.ui.theme.isAppDarkTheme
 import com.aiexile.animetrack.ui.components.BottomNavigationBar
 import com.aiexile.animetrack.ui.components.isCompactWidth
+import sh.calvin.reorderable.DragGestureDetector
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun SettingsScreen(
     showBottomBar: Boolean = true,
@@ -119,25 +130,29 @@ fun SettingsScreen(
     onNavigateUpdateNotification: () -> Unit = {},
     onNavigateWidgetGuide: () -> Unit = {},
     onNavigateBangumiProxy: () -> Unit = {},
-    onNavigateFontSettings: () -> Unit = {},
     onNavigateFeedback: () -> Unit = {},
     onNavigatePlayback: () -> Unit = {},
     onNavigate: (String) -> Unit = {},
     settingsRepository: SettingsRepository? = null,
     settingsListState: LazyListState = rememberLazyListState(),
     onNavigateToScreen: (String) -> Unit,
-    onPagerScrollEnabledChange: (Boolean) -> Unit = {}
+    onPagerScrollEnabledChange: (Boolean) -> Unit = {},
+    isCurrentPage: Boolean = true
 ) {
     val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory())
-    val tmdbApiKey by settingsViewModel.tmdbApiKey.collectAsStateWithLifecycle()
-    var showTmdbApiKeyDialog by remember { mutableStateOf(false) }
-    var tmdbApiKeyInput by remember { mutableStateOf("") }
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var tileEditMode by remember { mutableStateOf(false) }
     val listState = if (searchActive) rememberLazyListState() else settingsListState
-    // 从子页返回时只有刚点开的那张卡播放入场缩放；切页签等不会触发
-    val entranceTileId = remember { settingsViewModel.consumeTileOpening() }
+    val tileTransition = LocalSettingsTileTransition.current
+    var playEntrance by remember { mutableStateOf(!settingsViewModel.tileEntranceClaimed) }
+    var startEntrance by remember { mutableStateOf(false) }
+    LaunchedEffect(isCurrentPage) {
+        if (isCurrentPage && !startEntrance) {
+            playEntrance = settingsViewModel.claimTileEntrance()
+            startEntrance = playEntrance
+        }
+    }
 
     // 进入编辑态时回到顶部，保证磁贴区完整可见（编辑时页面不可滚动）
     LaunchedEffect(tileEditMode) {
@@ -196,42 +211,6 @@ fun SettingsScreen(
         repository.settingsTileOrder
             .collectAsStateWithLifecycle(repository.cachedSettingsTileOrder()).value
     } ?: SettingsTileId.defaultOrder.map { it.id }
-
-    if (showTmdbApiKeyDialog) {
-        AlertDialog(
-            onDismissRequest = { showTmdbApiKeyDialog = false },
-            modifier = Modifier.dialogBlurBehind(),
-            shape = SquircleShape(24.dp),
-            title = { Text("TMDB API Key") },
-            text = {
-                AppOutlinedTextField(
-                    value = tmdbApiKeyInput,
-                    onValueChange = { tmdbApiKeyInput = it },
-                    label = { Text("API Key") },
-                    singleLine = false,
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        settingsViewModel.setTmdbApiKey(tmdbApiKeyInput)
-                        showTmdbApiKeyDialog = false
-                    }
-                ) {
-                    Text(stringResource(R.string.common_save))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showTmdbApiKeyDialog = false }
-                ) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
-        )
-    }
 
     // 搜索态返回按钮：与顶栏 navigationIcon 共用，收起搜索而不退出设置页
     val closeSearch: (() -> Unit)? = if (searchActive) {
@@ -385,7 +364,7 @@ fun SettingsScreen(
         val recordQuickSetting: (QuickSettingDestination) -> Unit = { destination ->
             settingsViewModel.recordRecentSetting(destination.id)
         }
-        val openQuickSetting: (QuickSettingDestination) -> Unit = { destination ->
+        val navigateQuickSetting: (QuickSettingDestination) -> Unit = { destination ->
             recordQuickSetting(destination)
             when (destination) {
                 QuickSettingDestination.LOGIN -> onNavigateLogin()
@@ -394,17 +373,25 @@ fun SettingsScreen(
                 QuickSettingDestination.FEATURES -> onNavigateFeatures()
                 QuickSettingDestination.DATA -> onNavigateDataManage()
                 QuickSettingDestination.PLAYBACK -> onNavigatePlayback()
-                QuickSettingDestination.FONT -> onNavigateFontSettings()
+                QuickSettingDestination.FONT -> {
+                    SettingsHighlightBus.request(Routes.APPEARANCE, "font")
+                    onNavigateAppearance()
+                }
                 QuickSettingDestination.PROXY -> onNavigateBangumiProxy()
                 QuickSettingDestination.WIDGETS -> onNavigateWidgetGuide()
                 QuickSettingDestination.NOTIFICATIONS -> onNavigateUpdateNotification()
                 QuickSettingDestination.FEEDBACK -> onNavigateFeedback()
                 QuickSettingDestination.ABOUT -> onNavigateAbout()
                 QuickSettingDestination.TMDB -> {
-                    tmdbApiKeyInput = tmdbApiKey ?: ""
-                    showTmdbApiKeyDialog = true
+                    SettingsHighlightBus.request(Routes.BANGUMI_PROXY, "tmdb")
+                    onNavigateBangumiProxy()
                 }
             }
+        }
+
+        val openQuickSetting: (QuickSettingDestination) -> Unit = { destination ->
+            tileTransition?.select(null)
+            navigateQuickSetting(destination)
         }
 
         // ---- Bento 磁贴顺序：拖动结束后持久化 ----
@@ -414,11 +401,9 @@ fun SettingsScreen(
         }
 
         val themeSubtitleFormat = stringResource(R.string.settings_theme_subtitle_format)
-        val appearanceTitle = stringResource(R.string.settings_appearance)
+        val appearanceTitle = stringResource(R.string.settings_appearance_interface)
         val appearanceSubtitle = currentPreset?.let { themeSubtitleFormat.format(it.displayName, modeLabel) }
             ?: stringResource(R.string.settings_appearance_default_subtitle)
-
-        val fontTitle = stringResource(R.string.settings_font)
 
         val playbackTitle = stringResource(R.string.settings_playback)
         val playbackSubtitle = stringResource(R.string.settings_playback_subtitle)
@@ -431,8 +416,6 @@ fun SettingsScreen(
 
         val updateNotificationTitle = stringResource(R.string.settings_update_notification)
 
-        val widgetGuideTitle = stringResource(R.string.settings_widgets)
-
         val aboutTitle = stringResource(R.string.settings_about)
 
         // ---- 搜索结果：具体设置项（标题/描述/关键词模糊匹配，含拼音） ----
@@ -444,16 +427,32 @@ fun SettingsScreen(
                 repository.hideTopBarOnScrollEnabled
                     .collectAsStateWithLifecycle(repository.cachedHideTopBarOnScroll()).value
             } ?: false
-            remember(context, searchQuery, showDarkStyle, isCompact, hideTopBarOnScroll, updateNotificationEnabled) {
+            val configuredChromeStyle = settingsRepository?.let { repository ->
+                repository.chromeStyle.collectAsStateWithLifecycle(repository.cachedChromeStyle()).value
+            } ?: chromeStyle
+            val topBarGlassTheme = settingsRepository?.let { repository ->
+                repository.topBarGlassThemeEnabled
+                    .collectAsStateWithLifecycle(repository.cachedTopBarGlassThemeEnabled()).value
+            } ?: false
+            remember(
+                context, searchQuery, showDarkStyle, isCompact, hideTopBarOnScroll,
+                chromeStyle, configuredChromeStyle, topBarGlassTheme,
+                updateNotificationVisible, updateNotificationEnabled
+            ) {
                 settingsSearchIndex.filter { item ->
                     val available = when (item.route) {
-                        Routes.APPEARANCE -> item.key != "dark_style" || showDarkStyle
+                        Routes.APPEARANCE -> when (item.key) {
+                            "dark_style" -> showDarkStyle
+                            "liquid_glass_backdrop_blur" -> configuredChromeStyle != ChromeStyle.STANDARD
+                            else -> true
+                        }
                         Routes.NAVIGATION_CUSTOMIZE -> when (item.key) {
                             "nav_style", "fab" -> isCompact
                             "statusbar" -> hideTopBarOnScroll
+                            "topbar_adaptive_tint" -> topBarGlassTheme && chromeStyle == ChromeStyle.LIQUID_GLASS
                             else -> true
                         }
-                        Routes.UPDATE_NOTIFICATION -> item.key != "time" || updateNotificationEnabled
+                        Routes.UPDATE_NOTIFICATION -> updateNotificationVisible && (item.key != "time" || updateNotificationEnabled)
                         else -> true
                     }
                     if (!available) return@filter false
@@ -470,17 +469,19 @@ fun SettingsScreen(
 
         // 搜索结果点击：发起高亮定位请求并跳转对应子页面
         val onSearchResultClick: (SearchableSetting) -> Unit = { item ->
+            tileTransition?.select(null)
             searchActive = false
             searchQuery = ""
-            val destination = if (item.route == SETTINGS_MAIN_ROUTE && item.key == "tmdb") {
-                QuickSettingDestination.TMDB
-            } else {
-                quickDestinationForRoute(item.route)
+            val destination = when {
+                item.route == Routes.BANGUMI_PROXY && item.key == "tmdb" -> QuickSettingDestination.TMDB
+                item.route == Routes.APPEARANCE && item.key in setOf("font", "device_font", "language") ->
+                    QuickSettingDestination.FONT
+                else -> quickDestinationForRoute(item.route)
             }
             destination?.let(recordQuickSetting)
             // 先登记定位请求再导航，确保目标页面进入组合时能立即消费；
             // 页面级条目（key = null）没有可定位的具体选项，不登记，避免请求滞留
-            if (item.route != SETTINGS_MAIN_ROUTE && item.key != null) {
+            if (item.key != null) {
                 SettingsHighlightBus.request(item.route, item.key)
             }
             when (item.route) {
@@ -494,15 +495,7 @@ fun SettingsScreen(
                 Routes.UPDATE_NOTIFICATION -> onNavigateUpdateNotification()
                 Routes.LOGIN -> onNavigateLogin()
                 Routes.BANGUMI_PROXY -> onNavigateBangumiProxy()
-                Routes.FONT_SETTINGS -> onNavigateFontSettings()
                 Routes.PLAYER_SETTINGS -> onNavigatePlayback()
-                // TMDB API Key 是主页弹窗：直接打开，无需高亮
-                SETTINGS_MAIN_ROUTE -> {
-                    if (item.key == "tmdb") {
-                        tmdbApiKeyInput = tmdbApiKey ?: ""
-                        showTmdbApiKeyDialog = true
-                    }
-                }
                 else -> onNavigateToScreen(item.route)
             }
         }
@@ -609,12 +602,21 @@ fun SettingsScreen(
                             )
                         }
                         item(key = "account_sync") {
+                            val scale by rememberSettingsTileEntranceScale(playEntrance, startEntrance, 0)
+                            val bounds = accountSettingsTileBounds(tileTransition)
                             AccountStatusTile(
                                 title = stringResource(R.string.settings_section_account_sync),
                                 subtitle = loginSubtitle,
                                 avatarUrl = accountAvatar,
                                 showAttention = anyTokenExpired,
-                                onClick = { openQuickSetting(QuickSettingDestination.LOGIN) }
+                                modifier = Modifier.fillMaxWidth().then(bounds).graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                },
+                                onClick = {
+                                    tileTransition?.select(Routes.LOGIN)
+                                    navigateQuickSetting(QuickSettingDestination.LOGIN)
+                                }
                             )
                         }
                     }
@@ -639,15 +641,20 @@ fun SettingsScreen(
                             playbackTitle = playbackTitle,
                             playbackSubtitle = playbackSubtitle,
                             previewNavIcons = previewNavIconList,
-                            claimEntrance = settingsViewModel::claimBigTileEntrance,
-                            entranceTileId = entranceTileId,
+                            playEntrance = playEntrance,
+                            startEntrance = startEntrance,
                             onTileClick = { tile ->
-                                settingsViewModel.markTileOpening(tile.id)
-                                openQuickSetting(tile.destination)
+                                tileTransition?.select(tile.route)
+                                navigateQuickSetting(tile.destination)
                             },
                             onMove = { from, to ->
                                 val moved = tileOrder.removeAt(from)
                                 tileOrder.add(to, moved)
+                            },
+                            onPromote = { index ->
+                                val previousBig = tileOrder[0]
+                                tileOrder[0] = tileOrder[index]
+                                tileOrder[index] = previousBig
                             },
                             onDragStopped = {
                                 settingsViewModel.saveSettingsTileOrder(tileOrder.map { it.id })
@@ -658,41 +665,24 @@ fun SettingsScreen(
                         item(key = "more_settings") {
                             MoreSettingsCard(
                                 title = stringResource(R.string.common_more),
-                                items = listOfNotNull(
-                                    MoreSettingsEntry(
-                                        title = fontTitle,
-                                        icon = AppIcon.FONT_DOWNLOAD,
-                                        onClick = { openQuickSetting(QuickSettingDestination.FONT) }
-                                    ),
-                                    MoreSettingsEntry(
-                                        title = widgetGuideTitle,
-                                        icon = AppIcon.DEVICES,
-                                        onClick = { openQuickSetting(QuickSettingDestination.WIDGETS) }
-                                    ),
-                                    MoreSettingsEntry(
-                                        title = stringResource(R.string.settings_tmdb_short),
-                                        icon = AppIcon.KEY,
-                                        onClick = { openQuickSetting(QuickSettingDestination.TMDB) }
-                                    ),
+                                items = listOf(
                                     MoreSettingsEntry(
                                         title = proxyTitle,
                                         icon = AppIcon.CLOUD,
                                         onClick = { openQuickSetting(QuickSettingDestination.PROXY) }
                                     ),
-                                    if (updateNotificationVisible) {
-                                        MoreSettingsEntry(
-                                            title = updateNotificationTitle,
-                                            icon = AppIcon.NOTIFICATIONS,
-                                            onClick = { openQuickSetting(QuickSettingDestination.NOTIFICATIONS) }
-                                        )
-                                    } else {
-                                        null
-                                    },
                                     MoreSettingsEntry(
-                                        title = stringResource(R.string.settings_feedback),
+                                        title = stringResource(R.string.settings_help),
                                         icon = AppIcon.FEEDBACK,
                                         showBadge = feedbackUnread,
-                                        onClick = { openQuickSetting(QuickSettingDestination.FEEDBACK) }
+                                        onClick = { onNavigateToScreen(Routes.SETTINGS_HELP) }
+                                    )
+                                ),
+                                footer = listOf(
+                                    MoreSettingsEntry(
+                                        title = stringResource(R.string.developer_notes_title),
+                                        icon = AppIcon.FORUM,
+                                        onClick = { onNavigateToScreen(Routes.DEVELOPER_NOTES) }
                                     ),
                                     MoreSettingsEntry(
                                         title = aboutTitle,
@@ -814,11 +804,12 @@ private fun AccountStatusTile(
     subtitle: String,
     avatarUrl: String?,
     showAttention: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val shape = SquircleShape(18.dp)
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .clickable(onClick = onClick),
@@ -1167,8 +1158,6 @@ private fun BigSettingsTile(
     subtitle: String,
     onClick: () -> Unit,
     editMode: Boolean,
-    promoteHighlight: Boolean,
-    claimEntrance: () -> Boolean,
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true,
     meta: (@Composable () -> Unit)? = null,
@@ -1176,35 +1165,9 @@ private fun BigSettingsTile(
 ) {
     val shape = SquircleShape(24.dp)
     val colors = MaterialTheme.colorScheme
-    // 入场弹跳每次进程只播一次：离开设置页、搜索进出、磁贴提升都不重播
-    val animateIn = remember { claimEntrance() }
-    var entered by remember { mutableStateOf(!animateIn) }
-    LaunchedEffect(Unit) { entered = true }
-    val popScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.9f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessLow
-        ),
-        label = "bigCardPop"
-    )
-    val highlightScale by animateFloatAsState(
-        targetValue = if (promoteHighlight) 1.015f else 1f,
-        label = "promoteScale"
-    )
     Surface(
         modifier = modifier
-            .graphicsLayer {
-                val scale = popScale * highlightScale
-                scaleX = scale
-                scaleY = scale
-            }
             .clip(shape)
-            .border(
-                width = 2.dp,
-                color = if (promoteHighlight) colors.primary else Color.Transparent,
-                shape = shape
-            )
             .then(if (clickEnabled) Modifier.bouncyClickable(scaleDown = 0.97f, onClick = onClick) else Modifier),
         shape = shape,
         color = colors.surfaceContainerLow
@@ -1221,31 +1184,14 @@ private fun BigSettingsTile(
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.Center
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = title,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurface,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (promoteHighlight) {
-                        Text(
-                            text = stringResource(R.string.settings_drop_to_promote),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.primary,
-                            maxLines = 1,
-                            modifier = Modifier
-                                .padding(start = 6.dp)
-                                .clip(CircleShape)
-                                .background(colors.primaryContainer)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     text = subtitle,
                     fontSize = 12.sp,
@@ -1282,8 +1228,6 @@ private fun BigAppearanceTile(
     previewNavIcons: List<AppIcon>,
     onClick: () -> Unit,
     editMode: Boolean,
-    promoteHighlight: Boolean,
-    claimEntrance: () -> Boolean,
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true
 ) {
@@ -1292,8 +1236,6 @@ private fun BigAppearanceTile(
         subtitle = subtitle,
         onClick = onClick,
         editMode = editMode,
-        promoteHighlight = promoteHighlight,
-        claimEntrance = claimEntrance,
         modifier = modifier,
         clickEnabled = clickEnabled,
         meta = { ThemePresetDots(currentPreset = currentPreset) }
@@ -1316,8 +1258,6 @@ private fun BigNavigationTile(
     fabLocation: FabLocation,
     onClick: () -> Unit,
     editMode: Boolean,
-    promoteHighlight: Boolean,
-    claimEntrance: () -> Boolean,
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true
 ) {
@@ -1333,8 +1273,6 @@ private fun BigNavigationTile(
         subtitle = subtitle,
         onClick = onClick,
         editMode = editMode,
-        promoteHighlight = promoteHighlight,
-        claimEntrance = claimEntrance,
         modifier = modifier,
         clickEnabled = clickEnabled,
         meta = {
@@ -1370,8 +1308,6 @@ private fun BigFeatureTile(
     subtitle: String,
     onClick: () -> Unit,
     editMode: Boolean,
-    promoteHighlight: Boolean,
-    claimEntrance: () -> Boolean,
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true
 ) {
@@ -1380,8 +1316,6 @@ private fun BigFeatureTile(
         subtitle = subtitle,
         onClick = onClick,
         editMode = editMode,
-        promoteHighlight = promoteHighlight,
-        claimEntrance = claimEntrance,
         modifier = modifier,
         clickEnabled = clickEnabled,
         meta = {
@@ -1423,8 +1357,6 @@ private fun BigDataTile(
     subtitle: String,
     onClick: () -> Unit,
     editMode: Boolean,
-    promoteHighlight: Boolean,
-    claimEntrance: () -> Boolean,
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true
 ) {
@@ -1433,8 +1365,6 @@ private fun BigDataTile(
         subtitle = subtitle,
         onClick = onClick,
         editMode = editMode,
-        promoteHighlight = promoteHighlight,
-        claimEntrance = claimEntrance,
         modifier = modifier,
         clickEnabled = clickEnabled,
         meta = {
@@ -1465,8 +1395,6 @@ private fun BigPlaybackTile(
     subtitle: String,
     onClick: () -> Unit,
     editMode: Boolean,
-    promoteHighlight: Boolean,
-    claimEntrance: () -> Boolean,
     modifier: Modifier = Modifier,
     clickEnabled: Boolean = true
 ) {
@@ -1475,8 +1403,6 @@ private fun BigPlaybackTile(
         subtitle = subtitle,
         onClick = onClick,
         editMode = editMode,
-        promoteHighlight = promoteHighlight,
-        claimEntrance = claimEntrance,
         modifier = modifier,
         clickEnabled = clickEnabled,
         meta = {
@@ -1980,7 +1906,7 @@ private enum class QuickSettingDestination(
     val icon: AppIcon
 ) {
     LOGIN("login", R.string.settings_section_account_sync, AppIcon.IDENTITY_PLATFORM),
-    APPEARANCE("appearance", R.string.settings_appearance, AppIcon.PALETTE),
+    APPEARANCE("appearance", R.string.settings_appearance_interface, AppIcon.PALETTE),
     NAVIGATION("navigation", R.string.settings_customize_nav, AppIcon.BOTTOM_NAVIGATION),
     FEATURES("features", R.string.settings_features, AppIcon.TUNE),
     DATA("data", R.string.settings_data_manage, AppIcon.STORAGE),
@@ -2005,7 +1931,6 @@ private fun quickDestinationForRoute(route: String): QuickSettingDestination? = 
     Routes.FEATURES -> QuickSettingDestination.FEATURES
     Routes.DATA_MANAGE, Routes.WEBDAV_SYNC -> QuickSettingDestination.DATA
     Routes.PLAYER_SETTINGS, Routes.MEDIA_LIBRARY -> QuickSettingDestination.PLAYBACK
-    Routes.FONT_SETTINGS -> QuickSettingDestination.FONT
     Routes.BANGUMI_PROXY -> QuickSettingDestination.PROXY
     Routes.WIDGET_GUIDE -> QuickSettingDestination.WIDGETS
     Routes.UPDATE_NOTIFICATION -> QuickSettingDestination.NOTIFICATIONS
@@ -2046,13 +1971,14 @@ private fun buildQuickDestinations(
 
 private enum class SettingsTileId(
     val id: String,
-    val destination: QuickSettingDestination
+    val destination: QuickSettingDestination,
+    val route: String
 ) {
-    APPEARANCE("appearance", QuickSettingDestination.APPEARANCE),
-    NAVIGATION("navigation", QuickSettingDestination.NAVIGATION),
-    FEATURES("features", QuickSettingDestination.FEATURES),
-    DATA("data", QuickSettingDestination.DATA),
-    PLAYBACK("playback", QuickSettingDestination.PLAYBACK);
+    APPEARANCE("appearance", QuickSettingDestination.APPEARANCE, Routes.APPEARANCE),
+    NAVIGATION("navigation", QuickSettingDestination.NAVIGATION, Routes.NAVIGATION_CUSTOMIZE),
+    FEATURES("features", QuickSettingDestination.FEATURES, Routes.FEATURES),
+    DATA("data", QuickSettingDestination.DATA, Routes.DATA_MANAGE),
+    PLAYBACK("playback", QuickSettingDestination.PLAYBACK, Routes.PLAYER_SETTINGS);
 
     companion object {
         val defaultOrder = listOf(APPEARANCE, NAVIGATION, FEATURES, DATA, PLAYBACK)
@@ -2075,6 +2001,7 @@ private fun normalizedTileOrder(ids: List<String>): List<SettingsTileId> {
  * Bento 磁贴区：首位为唯一大卡，其余为两列小卡。
  * 编辑态下长按把手拖动，把任意磁贴移到首位即可换大卡。
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun BentoReorderableGrid(
     tiles: List<SettingsTileId>,
@@ -2095,247 +2022,295 @@ private fun BentoReorderableGrid(
     playbackTitle: String,
     playbackSubtitle: String,
     previewNavIcons: List<AppIcon>,
-    claimEntrance: () -> Boolean,
-    entranceTileId: String?,
+    playEntrance: Boolean,
+    startEntrance: Boolean,
     onTileClick: (SettingsTileId) -> Unit,
     onMove: (Int, Int) -> Unit,
+    onPromote: (Int) -> Unit,
     onDragStopped: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
     val gridState = rememberLazyGridState()
-    val scope = rememberCoroutineScope()
-    // 点击磁贴：先让被点的那张卡缩小，再进入子页；返回时同一张卡放大回来
-    var exitingTileId by remember { mutableStateOf<SettingsTileId?>(null) }
-    val openTile: (SettingsTileId) -> Unit = { tile ->
-        if (!editMode && exitingTileId == null) {
-            exitingTileId = tile
-            scope.launch {
-                delay(110)
-                exitingTileId = null
-                onTileClick(tile)
+    val tileTransition = LocalSettingsTileTransition.current
+    var draggingTile by remember { mutableStateOf<SettingsTileId?>(null) }
+    var hoveringBigSlot by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf<BentoTilePreview?>(null) }
+    var draggedTileBounds by remember { mutableStateOf<Rect?>(null) }
+    var applyingPreview by remember { mutableStateOf(false) }
+    val updateDrag by rememberUpdatedState<(SettingsTileId, Rect) -> Unit> { tile, bounds ->
+        draggedTileBounds = bounds
+        val layoutItems = gridState.layoutInfo.visibleItemsInfo
+        val bigSlot = layoutItems.firstOrNull { it.index == 0 }?.bounds()
+        hoveringBigSlot = bigSlot != null && bigSlot.contains(bounds.center)
+        if (hoveringBigSlot && preview == null && bigSlot != null) {
+            val index = tiles.indexOf(tile)
+            val smallSlot = layoutItems.firstOrNull { it.index == index }?.bounds()
+            if (index > 0 && smallSlot != null) {
+                preview = BentoTilePreview(tile, tiles[0], bounds, smallSlot, bigSlot)
             }
         }
     }
-    // 入场目标只在一小段时间内有效，避免搜索进出等重组让同一张卡反复播放
-    var activeEntranceTileId by remember { mutableStateOf(entranceTileId) }
-    LaunchedEffect(entranceTileId) {
-        activeEntranceTileId = entranceTileId
-        if (entranceTileId != null) {
-            delay(450)
-            activeEntranceTileId = null
-        }
-    }
-    // 拖到首位时不立即换位，避免跨度变化让卡片脱手；松手后再提升为大卡
-    var promoteCandidate by remember { mutableStateOf<SettingsTileId?>(null) }
-    val reorderableState = rememberReorderableLazyGridState(gridState) { from, to ->
-        if (to.index == 0 && from.index != 0) {
-            promoteCandidate = tiles.getOrNull(from.index)
+    val finishDrag by rememberUpdatedState<(SettingsTileId, Rect?) -> Unit> { tile, draggedBounds ->
+        val movement = preview
+        val index = tiles.indexOf(tile)
+        val shouldApply = index > 0 && movement?.promoted == tile &&
+            draggedBounds != null && movement.bigSlot.contains(draggedBounds.center)
+        draggingTile = null
+        hoveringBigSlot = false
+        if (shouldApply) {
+            applyingPreview = true
+            onPromote(index)
         } else {
-            promoteCandidate = null
-            if (from.index != to.index) onMove(from.index, to.index)
+            preview = null
+            draggedTileBounds = null
+        }
+        onDragStopped()
+    }
+    // 大卡预览在网格上方绘制，正在拖动的小卡保留原来的布局和手势。
+    val reorderableState = rememberReorderableLazyGridState(gridState) { from, to ->
+        if (from.key == draggingTile?.id && from.index > 0 && to.index > 0 && from.index != to.index) {
+            onMove(from.index, to.index)
         }
     }
     val bigHeight = 160.dp
-    Column(modifier = modifier.fillMaxWidth()) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            state = gridState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(484.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            userScrollEnabled = false
-        ) {
-            itemsIndexed(
-                items = tiles,
-                key = { _, tile -> tile.id },
-                span = { index, _ ->
-                    if (index == 0) GridItemSpan(maxLineSpan) else GridItemSpan(1)
+    val tileContent: @Composable (SettingsTileId, Boolean, Modifier?, Boolean) -> Unit =
+        { tileId, isBig, dragHandleModifier, clickEnabled ->
+            when (tileId) {
+                SettingsTileId.APPEARANCE -> if (isBig) {
+                    BigAppearanceTile(
+                        title = appearanceTitle,
+                        subtitle = appearanceSubtitle,
+                        chromeStyle = chromeStyle,
+                        currentPreset = currentPreset,
+                        previewNavIcons = previewNavIcons,
+                        onClick = { onTileClick(tileId) },
+                        editMode = editMode,
+                        modifier = Modifier.fillMaxWidth(),
+                        clickEnabled = clickEnabled
+                    )
+                } else {
+                    AppearanceTile(
+                        title = appearanceTitle,
+                        subtitle = appearanceSubtitle,
+                        onClick = { onTileClick(tileId) },
+                        modifier = Modifier.fillMaxWidth(),
+                        dragHandleModifier = dragHandleModifier,
+                        clickEnabled = clickEnabled
+                    )
                 }
-            ) { index, tileId ->
-                val isBig = index == 0
-                ReorderableItem(state = reorderableState, key = tileId.id) { isDragging ->
-                    val dragHandleModifier = if (editMode && !isBig) {
-                        Modifier.longPressDraggableHandle(
-                            onDragStarted = {
-                                promoteCandidate = null
-                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            },
-                            onDragStopped = {
-                                val candidate = promoteCandidate
-                                promoteCandidate = null
-                                if (candidate != null) {
-                                    val fromIndex = tiles.indexOf(candidate)
-                                    if (fromIndex > 0) onMove(fromIndex, 0)
-                                }
-                                onDragStopped()
-                            }
-                        )
-                    } else {
-                        null
+                SettingsTileId.NAVIGATION -> if (isBig) {
+                    BigNavigationTile(
+                        title = navigationTitle,
+                        subtitle = navigationSubtitle,
+                        navigationStyle = navigationStyle,
+                        labelMode = navigationLabelMode,
+                        fabLocation = fabLocation,
+                        onClick = { onTileClick(tileId) },
+                        editMode = editMode,
+                        modifier = Modifier.fillMaxWidth(),
+                        clickEnabled = clickEnabled
+                    )
+                } else {
+                    NavigationTile(
+                        title = navigationTitle,
+                        subtitle = navigationSubtitle,
+                        navigationStyle = navigationStyle,
+                        labelMode = navigationLabelMode,
+                        fabLocation = fabLocation,
+                        onClick = { onTileClick(tileId) },
+                        modifier = Modifier.fillMaxWidth(),
+                        dragHandleModifier = dragHandleModifier,
+                        clickEnabled = clickEnabled
+                    )
+                }
+                SettingsTileId.FEATURES -> if (isBig) {
+                    BigFeatureTile(
+                        title = featuresTitle,
+                        subtitle = featuresSubtitle,
+                        onClick = { onTileClick(tileId) },
+                        editMode = editMode,
+                        modifier = Modifier.fillMaxWidth(),
+                        clickEnabled = clickEnabled
+                    )
+                } else {
+                    FeatureTile(
+                        title = featuresTitle,
+                        subtitle = featuresSubtitle,
+                        onClick = { onTileClick(tileId) },
+                        modifier = Modifier.fillMaxWidth(),
+                        dragHandleModifier = dragHandleModifier,
+                        clickEnabled = clickEnabled
+                    )
+                }
+                SettingsTileId.DATA -> if (isBig) {
+                    BigDataTile(
+                        title = dataTitle,
+                        subtitle = dataSubtitle,
+                        onClick = { onTileClick(tileId) },
+                        editMode = editMode,
+                        modifier = Modifier.fillMaxWidth(),
+                        clickEnabled = clickEnabled
+                    )
+                } else {
+                    DataTile(
+                        title = dataTitle,
+                        subtitle = dataSubtitle,
+                        onClick = { onTileClick(tileId) },
+                        modifier = Modifier.fillMaxWidth(),
+                        dragHandleModifier = dragHandleModifier,
+                        clickEnabled = clickEnabled
+                    )
+                }
+                SettingsTileId.PLAYBACK -> if (isBig) {
+                    BigPlaybackTile(
+                        title = playbackTitle,
+                        subtitle = playbackSubtitle,
+                        onClick = { onTileClick(tileId) },
+                        editMode = editMode,
+                        modifier = Modifier.fillMaxWidth(),
+                        clickEnabled = clickEnabled
+                    )
+                } else {
+                    PlaybackTile(
+                        title = playbackTitle,
+                        subtitle = playbackSubtitle,
+                        onClick = { onTileClick(tileId) },
+                        modifier = Modifier.fillMaxWidth(),
+                        dragHandleModifier = dragHandleModifier,
+                        clickEnabled = clickEnabled
+                    )
+                }
+            }
+        }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                state = gridState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(484.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                userScrollEnabled = false
+            ) {
+                itemsIndexed(
+                    items = tiles,
+                    key = { _, tile -> tile.id },
+                    span = { index, _ ->
+                        if (index == 0) GridItemSpan(maxLineSpan) else GridItemSpan(1)
                     }
-                    val clickEnabled = !editMode
-                    // 悬停在大卡位时轻微放大，松手后再真正放大成整行大卡
-                    val dragScale by animateFloatAsState(
-                        targetValue = when {
-                            isDragging && promoteCandidate == tileId -> 1.06f
-                            isDragging -> 0.97f
-                            else -> 1f
-                        },
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "tileDragScale"
-                    )
-                    // 从子页返回时，刚刚点开的那张卡独立弹入
-                    var entranceStarted by remember(tileId) { mutableStateOf(false) }
-                    LaunchedEffect(tileId) { entranceStarted = true }
-                    val entranceScale by animateFloatAsState(
-                        targetValue = if (!entranceStarted && activeEntranceTileId == tileId.id) 0.9f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessLow
-                        ),
-                        label = "tileEntranceScale"
-                    )
-                    // 点击后仅被点的那张卡缩小，作为进入子页的退场动画
-                    val exitScale by animateFloatAsState(
-                        targetValue = if (exitingTileId == tileId) 0.9f else 1f,
-                        animationSpec = tween(durationMillis = 110),
-                        label = "tileExitScale"
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(if (isBig) Modifier.height(bigHeight) else Modifier)
-                            .graphicsLayer {
-                                val scale = dragScale * entranceScale * exitScale
-                                scaleX = scale
-                                scaleY = scale
-                                alpha = if (isDragging) 0.9f else 1f
+                ) { index, tileId ->
+                    val isBig = index == 0
+                    val renderSlot: @Composable (Boolean, Modifier?) -> Unit = { isDragging, dragHandleModifier ->
+                        val clickEnabled = !editMode
+                        val dragScale by animateFloatAsState(
+                            targetValue = if (isDragging) 0.97f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "tileDragScale"
+                        )
+                        val entranceScale by rememberSettingsTileEntranceScale(
+                            playEntrance, startEntrance, (index + 1) * 40L
+                        )
+                        val sharedBounds = if (!editMode && tileTransition != null) {
+                            with(tileTransition.sharedScope) {
+                                settingsTileBounds(tileId.route, tileTransition.visibilityScope)
                             }
-                    ) {
-                        when (tileId) {
-                            SettingsTileId.APPEARANCE -> if (isBig) {
-                                BigAppearanceTile(
-                                    title = appearanceTitle,
-                                    subtitle = appearanceSubtitle,
-                                    chromeStyle = chromeStyle,
-                                    currentPreset = currentPreset,
-                                    previewNavIcons = previewNavIcons,
-                                    onClick = { openTile(tileId) },
-                                    editMode = editMode,
-                                    promoteHighlight = promoteCandidate != null,
-                                    claimEntrance = claimEntrance,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    clickEnabled = clickEnabled
+                        } else Modifier
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (isBig) Modifier.height(bigHeight) else Modifier)
+                                .then(sharedBounds)
+                                .then(
+                                    if (isBig && hoveringBigSlot) Modifier.border(
+                                        2.dp, MaterialTheme.colorScheme.primary, SquircleShape(24.dp)
+                                    ) else Modifier
+                                )
+                                .graphicsLayer {
+                                    val scale = dragScale * entranceScale
+                                    scaleX = scale
+                                    scaleY = scale
+                                    alpha = when {
+                                        tileId == preview?.promoted || tileId == preview?.demoted -> 0f
+                                        isDragging -> 0.9f
+                                        else -> 1f
+                                    }
+                                }
+                        ) {
+                            tileContent(tileId, isBig, dragHandleModifier, clickEnabled)
+                        }
+                    }
+                    if (isBig) {
+                        renderSlot(false, null)
+                    } else {
+                        ReorderableItem(
+                            state = reorderableState,
+                            key = tileId.id,
+                            animateItemModifier = if (applyingPreview) Modifier else Modifier.animateItem()
+                        ) { isDragging ->
+                            val handle = if (editMode) {
+                                val detector = rememberBentoTileDragDetector(
+                                    gridState = gridState,
+                                    tile = tileId,
+                                    onStart = { draggingTile = tileId },
+                                    onMove = { updateDrag(tileId, it) },
+                                    onFinish = { finishDrag(tileId, it) }
+                                )
+                                Modifier.draggableHandle(
+                                    enabled = !applyingPreview,
+                                    dragGestureDetector = detector,
+                                    onDragStarted = {
+                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                    }
                                 )
                             } else {
-                                AppearanceTile(
-                                    title = appearanceTitle,
-                                    subtitle = appearanceSubtitle,
-                                    onClick = { openTile(tileId) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    dragHandleModifier = dragHandleModifier,
-                                    clickEnabled = clickEnabled
-                                )
+                                null
                             }
-                            SettingsTileId.NAVIGATION -> if (isBig) {
-                                BigNavigationTile(
-                                    title = navigationTitle,
-                                    subtitle = navigationSubtitle,
-                                    navigationStyle = navigationStyle,
-                                    labelMode = navigationLabelMode,
-                                    fabLocation = fabLocation,
-                                    onClick = { openTile(tileId) },
-                                    editMode = editMode,
-                                    promoteHighlight = promoteCandidate != null,
-                                    claimEntrance = claimEntrance,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    clickEnabled = clickEnabled
-                                )
-                            } else {
-                                NavigationTile(
-                                    title = navigationTitle,
-                                    subtitle = navigationSubtitle,
-                                    navigationStyle = navigationStyle,
-                                    labelMode = navigationLabelMode,
-                                    fabLocation = fabLocation,
-                                    onClick = { openTile(tileId) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    dragHandleModifier = dragHandleModifier,
-                                    clickEnabled = clickEnabled
-                                )
-                            }
-                            SettingsTileId.FEATURES -> if (isBig) {
-                                BigFeatureTile(
-                                    title = featuresTitle,
-                                    subtitle = featuresSubtitle,
-                                    onClick = { openTile(tileId) },
-                                    editMode = editMode,
-                                    promoteHighlight = promoteCandidate != null,
-                                    claimEntrance = claimEntrance,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    clickEnabled = clickEnabled
-                                )
-                            } else {
-                                FeatureTile(
-                                    title = featuresTitle,
-                                    subtitle = featuresSubtitle,
-                                    onClick = { openTile(tileId) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    dragHandleModifier = dragHandleModifier,
-                                    clickEnabled = clickEnabled
-                                )
-                            }
-                            SettingsTileId.DATA -> if (isBig) {
-                                BigDataTile(
-                                    title = dataTitle,
-                                    subtitle = dataSubtitle,
-                                    onClick = { openTile(tileId) },
-                                    editMode = editMode,
-                                    promoteHighlight = promoteCandidate != null,
-                                    claimEntrance = claimEntrance,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    clickEnabled = clickEnabled
-                                )
-                            } else {
-                                DataTile(
-                                    title = dataTitle,
-                                    subtitle = dataSubtitle,
-                                    onClick = { openTile(tileId) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    dragHandleModifier = dragHandleModifier,
-                                    clickEnabled = clickEnabled
-                                )
-                            }
-                            SettingsTileId.PLAYBACK -> if (isBig) {
-                                BigPlaybackTile(
-                                    title = playbackTitle,
-                                    subtitle = playbackSubtitle,
-                                    onClick = { openTile(tileId) },
-                                    editMode = editMode,
-                                    promoteHighlight = promoteCandidate != null,
-                                    claimEntrance = claimEntrance,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    clickEnabled = clickEnabled
-                                )
-                            } else {
-                                PlaybackTile(
-                                    title = playbackTitle,
-                                    subtitle = playbackSubtitle,
-                                    onClick = { openTile(tileId) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    dragHandleModifier = dragHandleModifier,
-                                    clickEnabled = clickEnabled
-                                )
-                            }
+                            renderSlot(isDragging, handle)
                         }
                     }
                 }
+            }
+            preview?.let { movement ->
+                val progress = remember(movement) { Animatable(0f) }
+                LaunchedEffect(movement, hoveringBigSlot, applyingPreview) {
+                    val expanded = hoveringBigSlot || applyingPreview
+                    val target = if (expanded) 1f else 0f
+                    if (progress.value != target) {
+                        progress.animateTo(target, tween(if (expanded) 220 else 180, easing = FastOutSlowInEasing))
+                    }
+                    val applied = target == 1f && applyingPreview
+                    val collapsed = target == 0f && !hoveringBigSlot && !applyingPreview
+                    if (applied || collapsed) {
+                        preview = null
+                        if (applied) {
+                            applyingPreview = false
+                            draggedTileBounds = null
+                        }
+                    }
+                }
+                ResizingSettingsTile(
+                    from = movement.bigSlot,
+                    to = movement.smallSlot,
+                    progress = { progress.value },
+                    modifier = Modifier.matchParentSize(),
+                    before = { tileContent(movement.demoted, true, null, false) },
+                    after = { tileContent(movement.demoted, false, Modifier, false) }
+                )
+                ResizingSettingsTile(
+                    from = movement.initialDragBounds,
+                    to = movement.bigSlot,
+                    liveFrom = { draggedTileBounds ?: movement.initialDragBounds },
+                    progress = { progress.value },
+                    modifier = Modifier.matchParentSize(),
+                    before = { tileContent(movement.promoted, false, Modifier, false) },
+                    after = { tileContent(movement.promoted, true, null, false) }
+                )
             }
         }
         if (editMode) {
@@ -2363,6 +2338,111 @@ private fun BentoReorderableGrid(
     }
 }
 
+@Composable
+private fun rememberBentoTileDragDetector(
+    gridState: LazyGridState,
+    tile: SettingsTileId,
+    onStart: () -> Unit,
+    onMove: (Rect) -> Unit,
+    onFinish: (Rect?) -> Unit
+): DragGestureDetector {
+    val start by rememberUpdatedState(onStart)
+    val move by rememberUpdatedState(onMove)
+    val finish by rememberUpdatedState(onFinish)
+    return remember(gridState, tile) {
+        object : DragGestureDetector {
+            override suspend fun PointerInputScope.detect(
+                onDragStart: (Offset) -> Unit,
+                onDragEnd: () -> Unit,
+                onDragCancel: () -> Unit,
+                onDrag: (PointerInputChange, Offset) -> Unit
+            ) {
+                var draggedBounds: Rect? = null
+                with(DragGestureDetector.LongPress) {
+                    detect(
+                        onDragStart = { position ->
+                            draggedBounds = gridState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == tile.id }?.bounds()
+                            start()
+                            onDragStart(position)
+                        },
+                        onDragEnd = {
+                            onDragEnd()
+                            finish(draggedBounds)
+                        },
+                        onDragCancel = {
+                            onDragCancel()
+                            finish(null)
+                        },
+                        onDrag = { change, delta ->
+                            draggedBounds = draggedBounds?.translate(delta)
+                            draggedBounds?.let(move)
+                            onDrag(change, delta)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class BentoTilePreview(
+    val promoted: SettingsTileId,
+    val demoted: SettingsTileId,
+    val initialDragBounds: Rect,
+    val smallSlot: Rect,
+    val bigSlot: Rect
+)
+
+private fun LazyGridItemInfo.bounds() = Rect(
+    left = offset.x.toFloat(),
+    top = offset.y.toFloat(),
+    right = (offset.x + size.width).toFloat(),
+    bottom = (offset.y + size.height).toFloat()
+)
+
+@Composable
+private fun ResizingSettingsTile(
+    from: Rect,
+    to: Rect,
+    progress: () -> Float,
+    modifier: Modifier,
+    liveFrom: () -> Rect = { from },
+    before: @Composable () -> Unit,
+    after: @Composable () -> Unit
+) {
+    // 两种卡面以各自原始尺寸测量，避免宽度变化时文字逐帧重新排版。
+    Layout(
+        modifier = modifier.clearAndSetSemantics {},
+        content = {
+            Box { before() }
+            Box { after() }
+        }
+    ) { measurables, constraints ->
+        val source = measurables[0].measure(Constraints.fixed(from.width.roundToInt(), from.height.roundToInt()))
+        val target = measurables[1].measure(Constraints.fixed(to.width.roundToInt(), to.height.roundToInt()))
+        // 只在摆放时读取动画进度，网格和卡面不会随动画重新测量。
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            val fraction = progress()
+            val bounds = lerp(liveFrom(), to, fraction)
+            val x = bounds.left.roundToInt()
+            val y = bounds.top.roundToInt()
+            source.placeWithLayer(x, y) {
+                transformOrigin = TransformOrigin(0f, 0f)
+                scaleX = bounds.width / source.width
+                scaleY = bounds.height / source.height
+                alpha = 1f - fraction
+            }
+            target.placeWithLayer(x, y) {
+                transformOrigin = TransformOrigin(0f, 0f)
+                scaleX = bounds.width / target.width
+                scaleY = bounds.height / target.height
+                alpha = fraction
+            }
+        }
+    }
+}
+
 private data class MoreSettingsEntry(
     val title: String,
     val icon: AppIcon,
@@ -2375,6 +2455,7 @@ private data class MoreSettingsEntry(
 private fun MoreSettingsCard(
     title: String,
     items: List<MoreSettingsEntry>,
+    footer: List<MoreSettingsEntry>,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -2389,7 +2470,7 @@ private fun MoreSettingsCard(
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(modifier = Modifier.height(10.dp))
-            items.chunked(2).forEachIndexed { rowIndex, rowItems ->
+            (items.chunked(2) + listOf(footer)).forEachIndexed { rowIndex, rowItems ->
                 if (rowIndex > 0) {
                     Spacer(modifier = Modifier.height(4.dp))
                 }
@@ -2436,7 +2517,7 @@ private fun MoreSettingsItem(
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
@@ -2467,8 +2548,8 @@ private fun SearchSettingResultItem(
     }
     // 跳转提示：直接标出结果将跳转到哪个设置页
     val destinationTitleRes = when {
-        item.route == SETTINGS_MAIN_ROUTE && item.key == "tmdb" ->
-            QuickSettingDestination.TMDB.titleRes
+        item.route == Routes.SETTINGS_HELP -> R.string.settings_help
+        item.route == Routes.DEVELOPER_NOTES -> null
         item.route == Routes.PRIVACY_POLICY -> R.string.settings_privacy_policy
         else -> quickDestinationForRoute(item.route)?.titleRes
     }

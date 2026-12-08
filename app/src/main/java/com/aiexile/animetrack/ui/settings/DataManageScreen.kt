@@ -1,27 +1,15 @@
 package com.aiexile.animetrack.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import android.net.Uri
-import com.aiexile.animetrack.ui.icons.rememberAppIconPainter
 import com.aiexile.animetrack.ui.icons.AppIcon
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import com.aiexile.animetrack.ui.components.SquircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -37,12 +25,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -182,7 +166,7 @@ fun DataManageScreen(
     }
 
     AppScaffold(
-        title = stringResource(R.string.data_manage_title),
+        title = stringResource(R.string.settings_data_manage),
         onBack = onBack,
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
@@ -194,136 +178,63 @@ fun DataManageScreen(
             }
         }
     ) { chrome ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(chrome.layout)
-        ) {
-            // 搜索定位：高亮目标项并滚动到所在分组
-            val highlightKey = rememberSettingsHighlight(Routes.DATA_MANAGE)
-            val listState = rememberLazyListState()
-            val highlightAnchors = mapOf(
-                "import" to 1, "export" to 1, "webdav" to 2
-            )
-            // 玻璃档滚动定位需补偿顶栏高度，避免目标项被顶栏遮挡
-            LaunchedEffect(highlightKey) {
-                highlightAnchors[highlightKey]?.let {
-                    listState.animateScrollToItem(it, chrome.scrollCompensation)
-                }
-            }
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                contentPadding = chrome.content,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item { Spacer(modifier = Modifier.height(4.dp)) }
-
-                item {
+        val highlightKey = rememberSettingsHighlight(Routes.DATA_MANAGE)
+        SettingsDeck(
+            chrome,
+            listOf(SettingsSection("data", R.string.settings_data_manage, AppIcon.STORAGE))
+        ) { _, _ ->
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    SettingsActionCard(
+                        title = stringResource(R.string.data_manage_webdav_sync),
+                        description = stringResource(R.string.data_manage_webdav_sync_subtitle),
+                        icon = AppIcon.CLOUD_UPLOAD,
+                        onClick = onNavigateWebDAV,
+                        modifier = rememberHighlightModifier("webdav", highlightKey),
+                        compact = false
+                    )
                     SettingsGroup(title = stringResource(R.string.data_manage_import_export)) {
-                        Column {
-                            SettingActionItem(
-                                title = stringResource(R.string.data_manage_import_markdown),
-                                subtitle = stringResource(R.string.data_manage_import_markdown_subtitle),
-                                icon = rememberAppIconPainter(AppIcon.FILE_OPEN),
-                                onClick = { showImportGuide = true },
-                                itemKey = "import",
-                                highlightKey = highlightKey
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            SettingActionItem(
-                                title = stringResource(R.string.data_manage_export_data),
-                                subtitle = stringResource(R.string.data_manage_export_data_subtitle),
-                                icon = rememberAppIconPainter(AppIcon.FILE_DOWNLOAD),
-                                onClick = { viewModel.prepareExport() },
-                                itemKey = "export",
-                                highlightKey = highlightKey
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            SettingActionItem(
-                                title = stringResource(R.string.data_manage_backfill_info),
-                                subtitle = stringResource(R.string.data_manage_backfill_info_subtitle),
-                                icon = rememberAppIconPainter(AppIcon.SYNC),
-                                onClick = { viewModel.backfillMissingInfo() },
-                                itemKey = "backfill",
-                                highlightKey = highlightKey
-                            )
-                        }
-                    }
-                }
-
-                item {
-                    SettingsGroup(title = stringResource(R.string.data_manage_cloud_sync)) {
-                        SettingActionItem(
-                            title = stringResource(R.string.data_manage_webdav_sync),
-                            subtitle = stringResource(R.string.data_manage_webdav_sync_subtitle),
-                            icon = rememberAppIconPainter(AppIcon.CLOUD_UPLOAD),
-                            onClick = onNavigateWebDAV,
-                            itemKey = "webdav",
-                            highlightKey = highlightKey
+                        SettingsTileGrid(2) { tile ->
+                        SettingsActionCard(
+                            title = stringResource(R.string.data_manage_import_markdown),
+                            description = stringResource(R.string.data_manage_import_markdown_subtitle),
+                            icon = AppIcon.FILE_OPEN,
+                            onClick = { showImportGuide = true },
+                            modifier = tile.then(rememberHighlightModifier("import", highlightKey)),
+                            compact = true
+                        )
+                        SettingsActionCard(
+                            title = stringResource(R.string.data_manage_export_data),
+                            description = stringResource(R.string.data_manage_export_data_subtitle),
+                            icon = AppIcon.FILE_DOWNLOAD,
+                            onClick = { viewModel.prepareExport() },
+                            modifier = tile.then(rememberHighlightModifier("export", highlightKey)),
+                            compact = true
                         )
                     }
                 }
-
-                item {
-                    SettingsGroup(title = stringResource(R.string.duplicate_cleanup_group)) {
-                        SettingActionItem(
-                            title = stringResource(R.string.duplicate_cleanup_title),
-                            subtitle = stringResource(R.string.duplicate_cleanup_entry_subtitle),
-                            icon = rememberAppIconPainter(AppIcon.DELETE),
-                            onClick = { showDuplicateCleanup = true },
-                            itemKey = "duplicate_cleanup",
-                            highlightKey = highlightKey
-                        )
-                    }
+                SettingsGroup(title = stringResource(R.string.settings_deck_organize)) {
+                    SettingsTileGrid(2) { tile ->
+                    SettingsActionCard(
+                        title = stringResource(R.string.data_manage_backfill_info),
+                        description = stringResource(R.string.data_manage_backfill_info_subtitle),
+                        icon = AppIcon.SYNC,
+                        onClick = { viewModel.backfillMissingInfo() },
+                        modifier = tile.then(rememberHighlightModifier("backfill", highlightKey)),
+                        compact = true
+                    )
+                    SettingsActionCard(
+                        title = stringResource(R.string.duplicate_cleanup_title),
+                        description = stringResource(R.string.duplicate_cleanup_entry_subtitle),
+                        icon = AppIcon.DELETE,
+                        onClick = { showDuplicateCleanup = true },
+                        modifier = tile.then(rememberHighlightModifier("duplicate_cleanup", highlightKey)),
+                        compact = true
+                    )
                 }
-
-                item { Spacer(modifier = Modifier.height(80.dp)) }
             }
         }
     }
 }
-
-@Composable
-private fun SettingActionItem(
-    title: String,
-    subtitle: String,
-    icon: androidx.compose.ui.graphics.painter.Painter,
-    onClick: () -> Unit,
-    itemKey: String? = null,
-    highlightKey: String? = null
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(rememberHighlightModifier(itemKey, highlightKey))
-            .clip(SquircleShape(12.dp))
-            .clickable { onClick() }
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            painter = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(24.dp)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = subtitle,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+}
 }

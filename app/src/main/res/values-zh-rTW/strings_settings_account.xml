@@ -96,7 +96,7 @@
     <string name="user_login_enter_password">請輸入密碼</string>
 
     <!-- LoginScreen -->
-    <string name="login_screen_title">登入</string>
+    <string name="login_screen_title">帳號與同步</string>
     <string name="login_screen_connected">已連接</string>
     <string name="login_screen_sync_data">登入後可同步資料</string>
     <string name="login_screen_logged_in">已登入</string>

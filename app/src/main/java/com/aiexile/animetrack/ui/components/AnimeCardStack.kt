@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -520,12 +521,14 @@ private fun StackCardLayer(
                 animatedVisibilityScope = animatedVisibilityScope!!,
                 cornerRadius = CardCornerRadius,
                 detailSide = false,
+                homeFlight = true,
                 animationActive = {
                     sharedTransitionScope!!.isTransitionActive && coverContentState!!.isMatchFound
                 }
             )
             else -> CoverTopShape
         }
+        val imageClip = Modifier.clipCover(coverClipShape, inSharedLayer = enableSharedCover)
 
         // 封面共享元素：季数角标叠在封面内容层内，随封面一起飞行
         Box(
@@ -558,11 +561,12 @@ private fun StackCardLayer(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(coverClipShape)
+                        .then(imageClip)
                 )
             } else {
                 EmptyCoverPlaceholder(
-                    shape = coverClipShape
+                    modifier = imageClip,
+                    shape = RectangleShape
                 )
             }
 

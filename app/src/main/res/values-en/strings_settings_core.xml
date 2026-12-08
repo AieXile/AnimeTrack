@@ -72,10 +72,10 @@
     <string name="settings_font">Font</string>
     <string name="settings_font_subtitle">Font, Language</string>
     <string name="settings_customize_nav">Navigation &amp; Top Bar</string>
-    <string name="settings_features">Features</string>
-    <string name="settings_proxy">Proxy Settings</string>
-    <string name="settings_proxy_subtitle">Bangumi reverse proxy, HTTP proxy</string>
-    <string name="settings_data_manage">Data Management</string>
+    <string name="settings_features">Tracking &amp; reminders</string>
+    <string name="settings_proxy">Network &amp; data sources</string>
+    <string name="settings_proxy_subtitle">TMDB key, mirror, and proxies</string>
+    <string name="settings_data_manage">Data &amp; backup</string>
     <string name="settings_data_manage_subtitle">Import/Export, WebDAV cloud sync</string>
     <string name="settings_update_notification">Update Notifications</string>
     <string name="settings_update_notification_summary">Push anime updates daily at %1$02d:%2$02d</string>
@@ -88,7 +88,7 @@
     <string name="settings_section_playback_network">Playback &amp; Network</string>
     <string name="settings_section_help_about">Help &amp; About</string>
     <string name="settings_customize_nav_subtitle">Navigation, top bar and home entries</string>
-    <string name="settings_features_subtitle">Cards, watching and detail-page playback</string>
+    <string name="settings_features_subtitle">Home shortcuts, updates, and watch progress</string>
     <string name="settings_about_subtitle">Version, changelog and privacy policy</string>
 
     <!-- AppearanceScreen -->

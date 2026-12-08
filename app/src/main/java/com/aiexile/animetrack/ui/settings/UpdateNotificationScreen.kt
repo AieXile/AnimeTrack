@@ -1,11 +1,20 @@
 package com.aiexile.animetrack.ui.settings
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import com.aiexile.animetrack.ui.icons.AppIcon
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,8 +28,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import com.aiexile.animetrack.ui.components.AppSwitch
 import com.aiexile.animetrack.ui.components.SquircleShape
 import com.aiexile.animetrack.ui.components.dialogBlurBehind
 import androidx.compose.material3.Text
@@ -35,11 +42,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -219,124 +224,83 @@ fun UpdateNotificationScreen(
         ) {
             item { Spacer(modifier = Modifier.height(4.dp)) }
 
-            // 总开关
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(rememberHighlightModifier("toggle", highlightKey)),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.update_notif_anime_update),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.update_notif_anime_update_desc),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    AppSwitch(
-                        checked = enabled,
-                        onCheckedChange = { isChecked ->
-                            scope.launch {
-                                settingsRepository.setUpdateNotificationEnabled(isChecked)
-                                if (isChecked) {
-                                    requestNotificationPermission()
-                                    UpdateNotificationManager.scheduleDailyNotification(
-                                        context, hour, minute
-                                    )
-                                } else {
-                                    UpdateNotificationManager.cancelDailyNotification(context)
-                                }
-                                syncPushSettingsToServer(isChecked, isChecked, hour, minute)
+                SettingsCheckTile(
+                    title = stringResource(R.string.update_notif_anime_update),
+                    description = stringResource(R.string.update_notif_anime_update_desc),
+                    icon = AppIcon.NOTIFICATIONS,
+                    checked = enabled,
+                    modifier = Modifier.fillMaxWidth().then(rememberHighlightModifier("toggle", highlightKey)),
+                    onChange = { isChecked ->
+                        scope.launch {
+                            settingsRepository.setUpdateNotificationEnabled(isChecked)
+                            if (isChecked) {
+                                requestNotificationPermission()
+                                UpdateNotificationManager.scheduleDailyNotification(
+                                    context, hour, minute
+                                )
+                            } else {
+                                UpdateNotificationManager.cancelDailyNotification(context)
                             }
+                            syncPushSettingsToServer(isChecked, isChecked, hour, minute)
                         }
-                    )
-                }
+                    }
+                )
             }
 
-            // 通知时间选择
             if (enabled) {
                 item {
-                    Text(
-                        text = stringResource(R.string.update_notif_time),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                    SettingsGroup(
+                        title = stringResource(R.string.update_notif_time),
+                        subtitle = stringResource(R.string.update_notif_time_desc),
                         modifier = rememberHighlightModifier("time", highlightKey)
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.update_notif_time_desc),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                items(presetTimes.size) { index ->
-                    val preset = presetTimes[index]
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                scope.launch {
-                                    settingsRepository.setUpdateNotificationHour(preset.hour)
-                                    settingsRepository.setUpdateNotificationMinute(preset.minute)
-                                    UpdateNotificationManager.scheduleDailyNotification(
-                                        context, preset.hour, preset.minute
-                                    )
-                                    syncPushSettingsToServer(enabled, enabled, preset.hour, preset.minute)
-                                }
-                            },
-                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RadioButton(
-                            selected = hour == preset.hour && minute == preset.minute,
-                            onClick = {
-                                scope.launch {
-                                    settingsRepository.setUpdateNotificationHour(preset.hour)
-                                    settingsRepository.setUpdateNotificationMinute(preset.minute)
-                                    UpdateNotificationManager.scheduleDailyNotification(
-                                        context, preset.hour, preset.minute
-                                    )
-                                    syncPushSettingsToServer(enabled, enabled, preset.hour, preset.minute)
-                                }
+                        val colors = MaterialTheme.colorScheme
+                        Text(
+                            text = "%02d:%02d".format(hour, minute),
+                            modifier = Modifier.fillMaxWidth().clip(SquircleShape(14.dp))
+                                .background(colors.primaryContainer).padding(12.dp),
+                            style = MaterialTheme.typography.displaySmall,
+                            textAlign = TextAlign.Center,
+                            color = colors.onPrimaryContainer
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().selectableGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            presetTimes.forEach { preset ->
+                                val selected = hour == preset.hour && minute == preset.minute
+                                val shape = SquircleShape(12.dp)
+                                Text(
+                                    text = preset.label,
+                                    modifier = Modifier.weight(1f).clip(shape)
+                                        .background(if (selected) colors.primary else colors.surface)
+                                        .border(1.dp, if (selected) colors.primary else colors.outlineVariant, shape)
+                                        .selectable(selected, role = Role.RadioButton) {
+                                            scope.launch {
+                                                settingsRepository.setUpdateNotificationHour(preset.hour)
+                                                settingsRepository.setUpdateNotificationMinute(preset.minute)
+                                                UpdateNotificationManager.scheduleDailyNotification(
+                                                    context, preset.hour, preset.minute
+                                                )
+                                                syncPushSettingsToServer(enabled, enabled, preset.hour, preset.minute)
+                                            }
+                                        }
+                                        .heightIn(min = 48.dp).padding(8.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (selected) colors.onPrimary else colors.onSurface,
+                                    textAlign = TextAlign.Center
+                                )
                             }
-                        )
-                        Text(
-                            text = preset.label,
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-
-                // 自定义时间
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showTimePicker = true },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = isCustomTime,
-                            onClick = { showTimePicker = true }
-                        )
-                        Text(
-                            text = if (isCustomTime) {
+                        }
+                        SettingsActionCard(
+                            title = if (isCustomTime) {
                                 stringResource(R.string.update_notif_custom_time_format, hour, minute)
                             } else {
                                 stringResource(R.string.update_notif_custom_time)
                             },
-                            fontSize = 15.sp,
-                            color = MaterialTheme.colorScheme.onSurface
+                            icon = AppIcon.CALENDAR_CLOCK,
+                            onClick = { showTimePicker = true }
                         )
                     }
                 }

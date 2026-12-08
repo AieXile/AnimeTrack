@@ -1,14 +1,16 @@
 package com.aiexile.animetrack.ui.player.settings
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.Surface
+import com.aiexile.animetrack.ui.settings.SettingsDeck
+import com.aiexile.animetrack.ui.settings.SettingsSection
+import com.aiexile.animetrack.ui.settings.SettingsGroup
+import com.aiexile.animetrack.ui.settings.SettingsCheckTile
+import com.aiexile.animetrack.ui.icons.AppIcon
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,10 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,7 +35,6 @@ import com.aiexile.animetrack.R
 import com.aiexile.animetrack.data.SettingsRepository
 import com.aiexile.animetrack.data.player.webdav.PlayerWebDavDirectory
 import com.aiexile.animetrack.ui.components.AppOutlinedTextField
-import com.aiexile.animetrack.ui.components.AppSwitch
 import com.aiexile.animetrack.ui.components.SquircleShape
 import com.aiexile.animetrack.ui.components.chrome.AppScaffold
 import com.aiexile.animetrack.ui.player.webdav.webDavDisplayPath
@@ -120,201 +119,177 @@ fun PlayerWebDavConfigScreen(
 
     AppScaffold(
         title = stringResource(R.string.player_webdav_server),
-        onBack = onBack
+        onBack = onBack,
+        bottomBar = {
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Button(
+                        onClick = {
+                            resetProbe()
+                            saving = true
+                            saveFailed = false
+                            scope.launch {
+                                try {
+                                    settingsRepository.savePlayerWebdavConfiguration(
+                                        url = urlDraft ?: savedUrl,
+                                        username = usernameDraft ?: savedUsername,
+                                        password = passwordDraft ?: savedPassword,
+                                        root = mediaRootDraft ?: savedMediaRoot,
+                                        trust = trustDraft ?: trustAllCerts
+                                    )
+                                    onBack()
+                                } catch (_: IOException) {
+                                    saveFailed = true
+                                } finally {
+                                    saving = false
+                                }
+                            }
+                        },
+                        enabled = !saving,
+                        shape = SquircleShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(text = stringResource(R.string.common_save))
+                    }
+                    if (saveFailed) Text(stringResource(R.string.player_webdav_save_failed), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
     ) { chrome ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(chrome.layout)
-                .padding(horizontal = 24.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(chrome.content)
-        ) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = stringResource(R.string.player_webdav_config_hint),
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 16.dp)
+        SettingsDeck(
+            chrome,
+            listOf(
+                SettingsSection("server", R.string.settings_deck_server, AppIcon.CLOUD)
             )
+        ) { _, _ ->
+                item {
+                    SettingsGroup(title = stringResource(R.string.settings_webdav_connection)) {
+                        Text(
+                            text = stringResource(R.string.player_webdav_config_hint),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 16.dp)
+                        )
 
-            AppOutlinedTextField(
-                value = urlDraft ?: savedUrl,
-                onValueChange = { resetProbe(); urlDraft = it },
-                label = { Text(stringResource(R.string.webdav_sync_server_address)) },
-                placeholder = { Text("https://dav.jianguoyun.com/dav/") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+                        AppOutlinedTextField(
+                            value = urlDraft ?: savedUrl,
+                            onValueChange = { resetProbe(); urlDraft = it },
+                            label = { Text(stringResource(R.string.webdav_sync_server_address)) },
+                            placeholder = { Text("https://dav.jianguoyun.com/dav/") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-            Spacer(modifier = Modifier.height(12.dp))
 
-            AppOutlinedTextField(
-                value = usernameDraft ?: savedUsername,
-                onValueChange = { resetProbe(); usernameDraft = it },
-                label = { Text(stringResource(R.string.webdav_sync_username)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+                        AppOutlinedTextField(
+                            value = usernameDraft ?: savedUsername,
+                            onValueChange = { resetProbe(); usernameDraft = it },
+                            label = { Text(stringResource(R.string.webdav_sync_username)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-            Spacer(modifier = Modifier.height(12.dp))
 
-            AppOutlinedTextField(
-                value = passwordDraft ?: savedPassword,
-                onValueChange = { resetProbe(); passwordDraft = it },
-                label = { Text(stringResource(R.string.webdav_sync_password)) },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+                        AppOutlinedTextField(
+                            value = passwordDraft ?: savedPassword,
+                            onValueChange = { resetProbe(); passwordDraft = it },
+                            label = { Text(stringResource(R.string.webdav_sync_password)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            AppOutlinedTextField(
-                value = mediaRootDraft ?: savedMediaRoot,
-                onValueChange = { resetProbe(); mediaRootDraft = it },
-                label = { Text(stringResource(R.string.player_webdav_media_root)) },
-                placeholder = { Text(stringResource(R.string.player_webdav_media_root_hint)) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (lastBrowsePath.isNotBlank()) {
-                Text(
-                    text = stringResource(R.string.player_webdav_recent_location, webDavDisplayPath(lastBrowsePath)),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.MiddleEllipsis,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            OutlinedButton(
-                onClick = { if (probeJob == null) testConnection() else resetProbe() },
-                enabled = !saving,
-                shape = SquircleShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(if (probeJob == null) R.string.webdav_sync_test_connection else R.string.common_cancel))
-            }
-            val feedback = if (probeJob != null) ProbeFeedback(R.string.player_webdav_probe_running) else probeFeedback
-            if (feedback != null) {
-                Text(
-                    text = feedback.httpStatus?.let { stringResource(feedback.message, it) }
-                        ?: stringResource(feedback.message),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
-                )
-            }
-
-            Button(
-                onClick = {
-                    resetProbe()
-                    saving = true
-                    saveFailed = false
-                    scope.launch {
-                        try {
-                            settingsRepository.savePlayerWebdavConfiguration(
-                                url = urlDraft ?: savedUrl,
-                                username = usernameDraft ?: savedUsername,
-                                password = passwordDraft ?: savedPassword,
-                                root = mediaRootDraft ?: savedMediaRoot,
-                                trust = trustDraft ?: trustAllCerts
+                            SettingsCheckTile(
+                                title = stringResource(R.string.player_webdav_trust_all_certs),
+                                description = stringResource(R.string.player_webdav_trust_all_certs_desc),
+                                icon = AppIcon.LOCK,
+                                checked = trustDraft ?: trustAllCerts,
+                                onChange = { enabled ->
+                                    resetProbe()
+                                    trustDraft = enabled
+                                }
                             )
-                            onBack()
-                        } catch (_: IOException) {
-                            saveFailed = true
-                        } finally {
-                            saving = false
+                        OutlinedButton(
+                            onClick = { if (probeJob == null) testConnection() else resetProbe() },
+                            enabled = !saving,
+                            shape = SquircleShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(stringResource(if (probeJob == null) R.string.webdav_sync_test_connection else R.string.common_cancel))
+                        }
+                        val feedback = if (probeJob != null) ProbeFeedback(R.string.player_webdav_probe_running) else probeFeedback
+                        if (feedback != null) {
+                            Text(
+                                text = feedback.httpStatus?.let { stringResource(feedback.message, it) }
+                                    ?: stringResource(feedback.message),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+                            )
+                        }
+                        // 从备份配置填入：仅当备份侧已配置服务器时可用
+                        OutlinedButton(
+                            onClick = {
+                                resetProbe()
+                                urlDraft = backupUrl
+                                usernameDraft = backupUsername
+                                passwordDraft = backupPassword
+                            },
+                            enabled = backupUrl.isNotBlank(),
+                            shape = SquircleShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(text = stringResource(R.string.player_webdav_import_from_backup))
+                        }
+
+                        if (backupUrl.isBlank()) {
+                            Text(
+                                text = stringResource(R.string.player_webdav_backup_empty_hint),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
                         }
                     }
-                },
-                enabled = !saving,
-                shape = SquircleShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(text = stringResource(R.string.common_save))
-            }
-            if (saveFailed) Text(stringResource(R.string.player_webdav_save_failed), color = MaterialTheme.colorScheme.error)
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedButton(
-                onClick = {
-                    scope.launch { settingsRepository.clearPlayerWebdavBrowseMemory() }
-                },
-                enabled = lastBrowsePath.isNotBlank(),
-                shape = SquircleShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(text = stringResource(R.string.player_webdav_clear_memory))
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // 从备份配置填入：仅当备份侧已配置服务器时可用
-            OutlinedButton(
-                onClick = {
-                    resetProbe()
-                    urlDraft = backupUrl
-                    usernameDraft = backupUsername
-                    passwordDraft = backupPassword
-                },
-                enabled = backupUrl.isNotBlank(),
-                shape = SquircleShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(text = stringResource(R.string.player_webdav_import_from_backup))
-            }
-
-            if (backupUrl.isBlank()) {
-                Text(
-                    text = stringResource(R.string.player_webdav_backup_empty_hint),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.player_webdav_trust_all_certs),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.player_webdav_trust_all_certs_desc),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
                 }
-                AppSwitch(
-                    checked = trustDraft ?: trustAllCerts,
-                    onCheckedChange = { enabled ->
-                        resetProbe()
-                        trustDraft = enabled
-                    }
-                )
-            }
+                item {
+                    SettingsGroup(title = stringResource(R.string.settings_deck_library)) {
+                        AppOutlinedTextField(
+                            value = mediaRootDraft ?: savedMediaRoot,
+                            onValueChange = { resetProbe(); mediaRootDraft = it },
+                            label = { Text(stringResource(R.string.player_webdav_media_root)) },
+                            placeholder = { Text(stringResource(R.string.player_webdav_media_root_hint)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-            Spacer(modifier = Modifier.height(24.dp))
+                        if (lastBrowsePath.isNotBlank()) {
+                            Text(
+                                text = stringResource(R.string.player_webdav_recent_location, webDavDisplayPath(lastBrowsePath)),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.MiddleEllipsis,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch { settingsRepository.clearPlayerWebdavBrowseMemory() }
+                            },
+                            enabled = lastBrowsePath.isNotBlank(),
+                            shape = SquircleShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(text = stringResource(R.string.player_webdav_clear_memory))
+                        }
+
+                    }
+                }
         }
     }
 }

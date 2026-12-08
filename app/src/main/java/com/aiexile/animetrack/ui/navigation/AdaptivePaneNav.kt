@@ -1,5 +1,9 @@
 package com.aiexile.animetrack.ui.navigation
 
+import com.aiexile.animetrack.ui.settings.SettingsHighlightBus
+import com.aiexile.animetrack.ui.settings.SettingsHelpScreen
+import com.aiexile.animetrack.ui.settings.DeveloperNotesScreen
+import com.aiexile.animetrack.ui.settings.DeveloperNoteScreen
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -59,7 +63,6 @@ import com.aiexile.animetrack.ui.player.library.MediaLibraryScreen
 import com.aiexile.animetrack.ui.player.library.MediaLibrarySeriesScreen
 import com.aiexile.animetrack.ui.player.library.MediaLibraryViewModel
 import com.aiexile.animetrack.ui.player.web.WebPlaybackScreen
-import com.aiexile.animetrack.ui.player.settings.PlayerPreferencesScreen
 import com.aiexile.animetrack.ui.player.settings.PlayerSettingsScreen
 import com.aiexile.animetrack.ui.schedule.DailyBroadcastScreen
 import com.aiexile.animetrack.ui.settings.AboutScreen
@@ -71,7 +74,7 @@ import com.aiexile.animetrack.ui.settings.BilibiliLoginScreen
 import com.aiexile.animetrack.ui.settings.DataManageScreen
 import com.aiexile.animetrack.ui.settings.DeveloperScreen
 import com.aiexile.animetrack.ui.settings.FeaturesScreen
-import com.aiexile.animetrack.ui.settings.FontSettingsScreen
+import com.aiexile.animetrack.ui.settings.SettingsTilePage
 import com.aiexile.animetrack.ui.settings.DeviceFontPickerScreen
 import com.aiexile.animetrack.ui.settings.LoginScreen
 import com.aiexile.animetrack.ui.settings.NavigationCustomizeScreen
@@ -453,33 +456,58 @@ internal fun NavGraphBuilder.sharedDestinations(
         )
     }
 
+    composable(Routes.SETTINGS_HELP) {
+        SettingsHelpScreen(
+            settingsRepository = settingsRepository,
+            onBack = navigateBack,
+            onNavigateWidgetGuide = { onNavigate(Routes.WIDGET_GUIDE) },
+            onNavigateFeedback = { onNavigate(Routes.FEEDBACK) }
+        )
+    }
+
+    composable(Routes.DEVELOPER_NOTES) {
+        DeveloperNotesScreen(onBack = navigateBack, onOpenNote = { onNavigate(Routes.developerNote(it)) })
+    }
+
+    composable(Routes.DEVELOPER_NOTE) { entry ->
+        DeveloperNoteScreen(noteId = entry.arguments?.getString("noteId"), onBack = navigateBack)
+    }
+
     // 隐私政策
     composable(Routes.PRIVACY_POLICY) {
         PrivacyPolicyScreen(onBack = navigateBack)
     }
 
     // 导航与顶栏
-    composable(Routes.NAVIGATION_CUSTOMIZE) {
-        NavigationCustomizeScreen(
-            settingsRepository = settingsRepository,
-            onBack = navigateBack
-        )
+    composable(Routes.NAVIGATION_CUSTOMIZE) { entry ->
+        SettingsTilePage(entry, if (isInPane) null else hostController.previousBackStackEntry, sharedTransitionScope, this) {
+            NavigationCustomizeScreen(
+                settingsRepository = settingsRepository,
+                onBack = navigateBack
+            )
+        }
     }
 
     // 外观
-    composable(Routes.APPEARANCE) {
-        AppearanceScreen(
-            settingsRepository = settingsRepository,
-            onBack = navigateBack
-        )
+    composable(Routes.APPEARANCE) { entry ->
+        SettingsTilePage(entry, if (isInPane) null else hostController.previousBackStackEntry, sharedTransitionScope, this) {
+            AppearanceScreen(
+                settingsRepository = settingsRepository,
+                onBack = navigateBack,
+                onOpenDeviceFontPicker = { onNavigate(Routes.DEVICE_FONT_PICKER) }
+            )
+        }
     }
 
     // 功能
-    composable(Routes.FEATURES) {
-        FeaturesScreen(
-            settingsRepository = settingsRepository,
-            onBack = navigateBack
-        )
+    composable(Routes.FEATURES) { entry ->
+        SettingsTilePage(entry, if (isInPane) null else hostController.previousBackStackEntry, sharedTransitionScope, this) {
+            FeaturesScreen(
+                settingsRepository = settingsRepository,
+                onBack = navigateBack,
+                onNavigateUpdateNotification = { onNavigate(Routes.UPDATE_NOTIFICATION) }
+            )
+        }
     }
 
     // Bangumi 反向代理
@@ -492,14 +520,15 @@ internal fun NavGraphBuilder.sharedDestinations(
 
     // 字体设置
     composable(Routes.FONT_SETTINGS) {
-        FontSettingsScreen(
-            settingsRepository = settingsRepository,
-            onBack = navigateBack,
-            onOpenDeviceFontPicker = { onNavigate(Routes.DEVICE_FONT_PICKER) }
-        )
+        LaunchedEffect(Unit) {
+            SettingsHighlightBus.request(Routes.APPEARANCE, "font")
+            hostController.navigate(Routes.APPEARANCE) {
+                popUpTo(Routes.FONT_SETTINGS) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
     }
 
-    // 本机字体选择
     composable(Routes.DEVICE_FONT_PICKER) {
         DeviceFontPickerScreen(
             settingsRepository = settingsRepository,
@@ -508,12 +537,14 @@ internal fun NavGraphBuilder.sharedDestinations(
     }
 
     // 数据管理
-    composable(Routes.DATA_MANAGE) {
-        DataManageScreen(
-            settingsRepository = settingsRepository,
-            onBack = navigateBack,
-            onNavigateWebDAV = { onNavigate(Routes.WEBDAV_SYNC) }
-        )
+    composable(Routes.DATA_MANAGE) { entry ->
+        SettingsTilePage(entry, if (isInPane) null else hostController.previousBackStackEntry, sharedTransitionScope, this) {
+            DataManageScreen(
+                settingsRepository = settingsRepository,
+                onBack = navigateBack,
+                onNavigateWebDAV = { onNavigate(Routes.WEBDAV_SYNC) }
+            )
+        }
     }
 
     // WebDAV 同步
@@ -556,18 +587,20 @@ internal fun NavGraphBuilder.sharedDestinations(
     }
 
     // 登录
-    composable(Routes.LOGIN) {
-        LoginScreen(
-            onBack = navigateBack,
-            onNavigateBilibiliLogin = { onNavigate(Routes.BILIBILI_LOGIN) },
-            onNavigateBangumiLogin = { onNavigate(Routes.BANGUMI_LOGIN) },
-            onNavigateBangumiAccount = { onNavigate(Routes.BANGUMI_ACCOUNT) },
-            onNavigateUserLogin = { onNavigate(Routes.USER_LOGIN) },
-            settingsRepository = settingsRepository,
-            bilibiliAuthManager = remember { AppContainer.getBilibiliAuthManager() },
-            authManager = remember { AppContainer.getAuthManager() },
-            userAuthManager = remember { AppContainer.getUserAuthManager() }
-        )
+    composable(Routes.LOGIN) { entry ->
+        SettingsTilePage(entry, if (isInPane) null else hostController.previousBackStackEntry, sharedTransitionScope, this) {
+            LoginScreen(
+                onBack = navigateBack,
+                onNavigateBilibiliLogin = { onNavigate(Routes.BILIBILI_LOGIN) },
+                onNavigateBangumiLogin = { onNavigate(Routes.BANGUMI_LOGIN) },
+                onNavigateBangumiAccount = { onNavigate(Routes.BANGUMI_ACCOUNT) },
+                onNavigateUserLogin = { onNavigate(Routes.USER_LOGIN) },
+                settingsRepository = settingsRepository,
+                bilibiliAuthManager = remember { AppContainer.getBilibiliAuthManager() },
+                authManager = remember { AppContainer.getAuthManager() },
+                userAuthManager = remember { AppContainer.getUserAuthManager() }
+            )
+        }
     }
 
     // B站登录
@@ -702,24 +735,28 @@ internal fun NavGraphBuilder.sharedDestinations(
         )
     }
 
-    composable(Routes.PLAYER_SETTINGS) {
-        PlayerSettingsScreen(
-            onBack = navigateBack,
-            onNavigateToPlayerPreferences = { onNavigate(Routes.PLAYER_PREFERENCES) },
-            onNavigateToMediaLibrary = { onNavigate(Routes.MEDIA_LIBRARY) },
-            onNavigateToLocalMedia = { onNavigate(Routes.LOCAL_MEDIA) },
-            onNavigateToWebPlayback = { onNavigate(Routes.webPlayback()) },
-            onNavigateToWebDAVBrowse = { onNavigate(Routes.webDavBrowse()) },
-            onNavigateToPlayerWebDavConfig = { onNavigate(Routes.PLAYER_WEBDAV_CONFIG) },
-            settingsRepository = settingsRepository
-        )
+    composable(Routes.PLAYER_SETTINGS) { entry ->
+        SettingsTilePage(entry, if (isInPane) null else hostController.previousBackStackEntry, sharedTransitionScope, this) {
+            PlayerSettingsScreen(
+                onBack = navigateBack,
+                onNavigateToMediaLibrary = { onNavigate(Routes.MEDIA_LIBRARY) },
+                onNavigateToLocalMedia = { onNavigate(Routes.LOCAL_MEDIA) },
+                onNavigateToWebPlayback = { onNavigate(Routes.webPlayback()) },
+                onNavigateToWebDAVBrowse = { onNavigate(Routes.webDavBrowse()) },
+                onNavigateToPlayerWebDavConfig = { onNavigate(Routes.PLAYER_WEBDAV_CONFIG) },
+                settingsRepository = settingsRepository
+            )
+        }
     }
 
     composable(Routes.PLAYER_PREFERENCES) {
-        PlayerPreferencesScreen(
-            onBack = navigateBack,
-            settingsRepository = settingsRepository
-        )
+        LaunchedEffect(Unit) {
+            SettingsHighlightBus.request(Routes.PLAYER_SETTINGS, "speed")
+            hostController.navigate(Routes.PLAYER_SETTINGS) {
+                popUpTo(Routes.PLAYER_PREFERENCES) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
     }
 
     // 网页播放

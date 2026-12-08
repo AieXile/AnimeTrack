@@ -106,30 +106,18 @@ class SettingsViewModel(
         viewModelScope.launch { settingsRepository.setSettingsTileOrder(ids) }
     }
 
-    private var bigTileEntranceClaimed = false
+    var tileEntranceClaimed = false
+        private set
 
     /**
-     * Bento 大卡的入场弹跳只在首次进入设置页时播放一次：
-     * 首个组合的大卡领取播放资格，之后的页面切换、搜索进出、磁贴提升都不再重播。
+     * 磁贴入场弹跳每次进程只播一次：
+     * 首次组合 Bento 区时领取播放资格，所有磁贴各自弹跳一次；
+     * 之后的页面切换、搜索进出、磁贴提升都不再重播。
      */
-    fun claimBigTileEntrance(): Boolean {
-        if (bigTileEntranceClaimed) return false
-        bigTileEntranceClaimed = true
+    fun claimTileEntrance(): Boolean {
+        if (tileEntranceClaimed) return false
+        tileEntranceClaimed = true
         return true
-    }
-
-    private var pendingTileAnimationId: String? = null
-
-    /** 记录刚刚点开的磁贴：返回设置页时只让这张卡播放入场缩放。 */
-    fun markTileOpening(id: String) {
-        pendingTileAnimationId = id
-    }
-
-    /** 消费一次返回动画目标：切页签等非子页返回不会重复播放。 */
-    fun consumeTileOpening(): String? {
-        val id = pendingTileAnimationId
-        pendingTileAnimationId = null
-        return id
     }
 
     /** 页面恢复时刷新「反馈有新回复」红点（与原实现一致：登录态才查） */
@@ -141,108 +129,6 @@ class SettingsViewModel(
             }
             _feedbackUnread.value = feedbackRepository.hasNewReplies()
         }
-    }
-
-    val tmdbApiKey: StateFlow<String?> = settingsRepository.tmdbApiKey
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = null
-        )
-
-    fun setTmdbApiKey(key: String) {
-        viewModelScope.launch {
-            settingsRepository.setTmdbApiKey(key)
-        }
-    }
-    
-    fun parseMarkdown(content: String) {
-        val result = MarkdownParser.parse(content)
-        
-        var duplicateCount = 0
-        viewModelScope.launch {
-            for (parsed in result.animes) {
-                val existing = animeRepository.getAnimeByTitle(parsed.title)
-                if (existing != null) {
-                    duplicateCount++
-                }
-            }
-            _uiState.value = _uiState.value.copy(
-                importResult = result,
-                duplicateCount = duplicateCount
-            )
-        }
-    }
-    
-    fun importAnimesAndSync(content: String) {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isImporting = true)
-            
-            val result = MarkdownParser.parse(content)
-            val animesToInsert = mutableListOf<Anime>()
-            
-            Log.d(TAG, "Parsed ${result.animes.size} animes from markdown")
-            
-            for (parsed in result.animes) {
-                val existing = animeRepository.getAnimeByTitle(parsed.title)
-                if (existing == null) {
-                    animesToInsert.add(MarkdownParser.toAnimeEntity(parsed))
-                } else {
-                    Log.d(TAG, "Skipping duplicate: ${parsed.title}")
-                }
-            }
-            
-            Log.d(TAG, "Inserting ${animesToInsert.size} new animes")
-            
-            val insertedAnimes = mutableListOf<Anime>()
-            for (anime in animesToInsert) {
-                val id = animeRepository.insertAnime(anime)
-                insertedAnimes.add(anime.copy(id = id.toInt()))
-                Log.d(TAG, "Inserted: ${anime.title} with id=$id")
-            }
-            
-            _uiState.value = _uiState.value.copy(isImporting = false)
-            
-            animeRepository.syncCoversInBackground(insertedAnimes)
-        }
-    }
-    
-    private suspend fun tryFetchSummary(bangumiId: Int): String? {
-        return animeRepository.fetchBangumiDetail(bangumiId)?.summary?.cleanSummary()
-    }
-    
-    fun resetSyncCompleted() {
-        _uiState.value = _uiState.value.copy(syncCompleted = false)
-    }
-    
-    private fun cleanTitleAndExtractNote(title: String): Pair<String, String> {
-        val parenIndex = title.indexOf("(")
-        val bracketIndex = title.indexOf("（")
-        
-        val splitIndex = when {
-            parenIndex >= 0 && bracketIndex >= 0 -> minOf(parenIndex, bracketIndex)
-            parenIndex >= 0 -> parenIndex
-            bracketIndex >= 0 -> bracketIndex
-            else -> -1
-        }
-        
-        return if (splitIndex > 0) {
-            val cleanTitle = title.substring(0, splitIndex).trim()
-            val note = title.substring(splitIndex + 1)
-                .removeSuffix(")")
-                .removeSuffix("）")
-                .trim()
-            Pair(cleanTitle, note)
-        } else {
-            Pair(title.trim(), "")
-        }
-    }
-    
-    fun resetImportState() {
-        _uiState.value = _uiState.value.copy(
-            importResult = null,
-            duplicateCount = 0
-        )
     }
 
     fun prepareExport() {

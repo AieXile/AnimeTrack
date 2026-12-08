@@ -4,19 +4,42 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope.SharedContentState
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.TargetBasedAnimation
 import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+
+internal fun Modifier.clipCover(shape: Shape, inSharedLayer: Boolean): Modifier {
+    if (!inSharedLayer) return clip(shape)
+    // 先在封面的本地坐标内裁剪，再让共享元素移动已经裁好的内容。
+    return drawWithCache {
+        val mask = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+        onDrawWithContent {
+            clipPath(mask) { this@onDrawWithContent.drawContent() }
+        }
+    }
+}
 
 /**
  * 圆角进度的收敛阈值。
@@ -26,17 +49,24 @@ import androidx.compose.ui.unit.LayoutDirection
  * 圆角进度是 0~1 的归一化值，取 0.002 让两条曲线同时起步、同时收尾。
  */
 private const val CornerProgressVisibilityThreshold = 0.002f
+internal val SharedCoverProgressSpring = spring<Float>(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessMediumLow,
+    visibilityThreshold = CornerProgressVisibilityThreshold
+)
+
+private val OriginalCornerDurationMillis =
+    (TargetBasedAnimation(SharedCoverProgressSpring, Float.VectorConverter, 0f, 1f)
+        .durationNanos / 1_000_000L).toInt()
+
+// 保留原来 0→1 弹簧的时间窗。圆角按时间推进，摊开弹簧最快阶段的半径变化。
+internal val HomeCoverCornerAnimation = tween<Float>(
+    durationMillis = OriginalCornerDurationMillis,
+    easing = CubicBezierEasing(0.20f, 0f, 0.80f, 1f)
+)
 
 /**
- * 圆角进度的平滑映射（smootherstep）。
- *
- * 进度本身与封面位移共用同一条临界阻尼弹簧，保证同时起步、同时收尾；
- * 但弹簧速度在开头几十毫秒就达到峰值，作为位移很自然，作为圆角这类
- * 形状属性会显得前段「突一下」。这里只对圆角输出值做平滑：两端速度归零、
- * 中段更均匀，起点/终点仍与位移严格对齐。
- *
- * 注意：不要把这个映射加到共享进度本身，否则状态角标淡出等消费方
- * 也会被连带改变。
+ * 非主页入口沿用原有的圆角映射，随飞角标仍读取原始进度。
  */
 private fun smoothCornerProgress(progress: Float): Float {
     val x = progress.coerceIn(0f, 1f)
@@ -72,6 +102,7 @@ private class SharedCoverClipShape(
     private val cornerRadius: Dp,
     private val progressState: State<Float>,
     private val detailSide: Boolean,
+    private val homeFlight: Boolean,
     private val animationActive: () -> Boolean
 ) : Shape {
     override fun createOutline(
@@ -90,8 +121,9 @@ private class SharedCoverClipShape(
         } else {
             0f
         }
-        // 只平滑圆角输出值：共享进度仍与 bounds 共用同一条弹簧，保证同时收尾
-        val bottom = cornerRadius * smoothCornerProgress(progress)
+        // 主页的圆角进度已有独立缓动。
+        val bottomProgress = if (homeFlight) progress.coerceIn(0f, 1f) else smoothCornerProgress(progress)
+        val bottom = cornerRadius * bottomProgress
         return SquircleShape(
             topStart = cornerRadius,
             topEnd = cornerRadius,
@@ -123,11 +155,19 @@ fun rememberSharedCoverClipShape(
     animatedVisibilityScope: AnimatedVisibilityScope,
     cornerRadius: Dp,
     detailSide: Boolean,
+    homeFlight: Boolean = false,
     animationActive: () -> Boolean = { true }
 ): Shape {
-    val progressState = rememberSharedCoverProgress(animatedVisibilityScope, detailSide)
-    return remember(cornerRadius, detailSide) {
-        SharedCoverClipShape(cornerRadius, progressState, detailSide, animationActive)
+    val progressState = rememberSharedCoverProgress(
+        animatedVisibilityScope,
+        detailSide,
+        animationSpec = if (homeFlight) HomeCoverCornerAnimation else SharedCoverProgressSpring
+    )
+    val latestAnimationActive = rememberUpdatedState(animationActive)
+    return remember(cornerRadius, progressState, detailSide, homeFlight) {
+        SharedCoverClipShape(cornerRadius, progressState, detailSide, homeFlight) {
+            latestAnimationActive.value()
+        }
     }
 }
 
@@ -168,28 +208,18 @@ fun rememberSharedCoverBadgeAlpha(
 /**
  * 封面共享元素转场进度：0=卡片形态，1=详情形态。
  *
- * 与 sharedElement bounds 共用同一条临界阻尼弹簧（damping=1、stiffness=400），
- * 保证圆角与封面位移同时起步、同时收尾；圆角前段过快的问题由
- * [SharedCoverClipShape.createOutline] 里的 [smoothCornerProgress] 单独平滑，
- * 不影响这里的共享进度（角标淡出仍按原始进度计算）。
+ * 角标和非主页圆角沿用弹簧进度，主页圆角在同一时间窗使用独立缓动。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun rememberSharedCoverProgress(
     animatedVisibilityScope: AnimatedVisibilityScope,
-    detailSide: Boolean
+    detailSide: Boolean,
+    animationSpec: FiniteAnimationSpec<Float> = SharedCoverProgressSpring
 ): State<Float> {
     val transition: Transition<EnterExitState> = animatedVisibilityScope.transition
     return transition.animateFloat(
-        transitionSpec = {
-            // 与默认 bounds 弹簧同参数（damping=1, stiffness=400），只收窄阈值，
-            // 使圆角变化和封面位移同时收尾
-            spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow,
-                visibilityThreshold = CornerProgressVisibilityThreshold
-            )
-        },
+        transitionSpec = { animationSpec },
         label = "sharedCoverProgress"
     ) { state ->
         val visibleProgress = if (detailSide) 1f else 0f

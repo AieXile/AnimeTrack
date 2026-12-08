@@ -1,5 +1,12 @@
 package com.aiexile.animetrack.ui.settings
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.mapNotNull
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -27,40 +34,42 @@ import kotlinx.coroutines.delay
  * pane 路由匹配与返回栈逻辑（isPaneRoute 按首段路由名匹配）。
  */
 object SettingsHighlightBus {
-    private var pendingRoute: String? = null
-    private var pendingKey: String? = null
+    internal class Request(val route: String, val key: String?)
+    private val pending = MutableStateFlow<Request?>(null)
 
-    /** 发起定位请求 */
     fun request(route: String, key: String?) {
-        pendingRoute = route
-        pendingKey = key
+        pending.value = Request(route, key)
     }
 
-    /** 消费定位请求：仅当目标路由匹配时返回 key 并清除，不匹配时保留请求 */
-    fun consume(route: String): String? {
-        if (pendingRoute != route) return null
-        val key = pendingKey
-        pendingRoute = null
-        pendingKey = null
-        return key
+    internal fun consume(route: String): Request? {
+        val request = pending.value ?: return null
+        return request.takeIf { it.route == route && pending.compareAndSet(it, null) }
     }
+
+    internal fun observe(route: String) = pending.mapNotNull { consume(route) }
 }
 
 /**
  * 页面级高亮 hook：进入页面首次组合时同步消费总线请求（保证同周期内
- * ExpandableSettingsGroup 等组件能依据结果计算初始展开状态），
+ * 分区组件能依据结果定位初始面板），
  * 高亮持续 [durationMillis] 后自动消除。
  */
 @Composable
 fun rememberSettingsHighlight(route: String, durationMillis: Long = 2600L): String? {
-    var highlightKey by remember { mutableStateOf(SettingsHighlightBus.consume(route)) }
-    LaunchedEffect(highlightKey) {
-        if (highlightKey != null) {
-            delay(durationMillis)
-            highlightKey = null
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var request by remember(route) { mutableStateOf(SettingsHighlightBus.consume(route)) }
+    LaunchedEffect(route, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            SettingsHighlightBus.observe(route).collect { request = it }
         }
     }
-    return highlightKey
+    LaunchedEffect(request, durationMillis) {
+        if (request != null) {
+            delay(durationMillis)
+            request = null
+        }
+    }
+    return request?.key
 }
 
 /**
@@ -70,6 +79,12 @@ fun rememberSettingsHighlight(route: String, durationMillis: Long = 2600L): Stri
 @Composable
 fun rememberHighlightModifier(itemKey: String?, highlightKey: String?): Modifier {
     if (itemKey == null || itemKey != highlightKey) return Modifier
+    val bringIntoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(itemKey) {
+        // 页面先滚动到分组，等目标布局完成后再把具体选项移入视口。
+        delay(450)
+        bringIntoView.bringIntoView()
+    }
     val transition = rememberInfiniteTransition(label = "searchHighlight")
     val alpha by transition.animateFloat(
         initialValue = 0.15f,
@@ -81,6 +96,7 @@ fun rememberHighlightModifier(itemKey: String?, highlightKey: String?): Modifier
         label = "highlightAlpha"
     )
     return Modifier
+        .bringIntoViewRequester(bringIntoView)
         .background(
             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = alpha),
             shape = SquircleShape(10.dp)

@@ -72,10 +72,10 @@
     <string name="settings_font">字体</string>
     <string name="settings_font_subtitle">字体、语言</string>
     <string name="settings_customize_nav">导航与顶栏</string>
-    <string name="settings_features">功能</string>
-    <string name="settings_proxy">代理设置</string>
-    <string name="settings_proxy_subtitle">Bangumi 反向代理、HTTP 代理</string>
-    <string name="settings_data_manage">数据管理</string>
+    <string name="settings_features">追番与提醒</string>
+    <string name="settings_proxy">网络与数据源</string>
+    <string name="settings_proxy_subtitle">TMDB 密钥、镜像与代理</string>
+    <string name="settings_data_manage">数据与备份</string>
     <string name="settings_data_manage_subtitle">导入导出、WebDAV 云同步</string>
     <string name="settings_update_notification">更新通知</string>
     <string name="settings_update_notification_summary">每天 %1$02d:%2$02d 推送番剧更新</string>
@@ -88,7 +88,7 @@
     <string name="settings_section_playback_network">播放与网络</string>
     <string name="settings_section_help_about">帮助与关于</string>
     <string name="settings_customize_nav_subtitle">导航样式、顶栏与首页入口</string>
-    <string name="settings_features_subtitle">卡片显示、观看与详情页播放</string>
+    <string name="settings_features_subtitle">首页入口、更新提醒与追番进度</string>
     <string name="settings_about_subtitle">版本信息、更新日志与隐私政策</string>
 
     <!-- AppearanceScreen -->

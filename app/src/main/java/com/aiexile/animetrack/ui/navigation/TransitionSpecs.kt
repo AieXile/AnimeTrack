@@ -12,6 +12,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.navigation.NavBackStackEntry
+import com.aiexile.animetrack.ui.settings.SettingsTileRouteKey
+import com.aiexile.animetrack.ui.settings.SettingsTileTransitionMillis
 
 private const val ANIM_DURATION = 300
 private const val ANIM_DURATION_NO_SHARED = 200
@@ -111,6 +113,18 @@ private fun isSettingsSubRoute(route: String?): Boolean {
     return route in Routes.settingsSubRoutes
 }
 
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.isSettingsTileTransition(): Boolean {
+    val from = initialState.destination.route
+    val to = targetState.destination.route
+    return when {
+        isMainRoute(from) && isSettingsSubRoute(to) ->
+            initialState.savedStateHandle.get<String>(SettingsTileRouteKey) == to
+        isMainRoute(to) && isSettingsSubRoute(from) ->
+            targetState.savedStateHandle.get<String>(SettingsTileRouteKey) == from
+        else -> false
+    }
+}
+
 internal enum class NavigationPushPull { FORWARD, BACKWARD }
 
 /** 只在详情和播放器共享同一个番剧封面键时保留 Morph。 */
@@ -159,6 +173,10 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.navigationPushPull
 fun AnimatedContentTransitionScope<NavBackStackEntry>.enterTransition(): EnterTransition {
     val fromRoute = initialState.destination.route
     val toRoute = targetState.destination.route
+
+    if (isSettingsTileTransition()) {
+        return fadeIn(tween(SettingsTileTransitionMillis, easing = ANIM_EASING))
+    }
 
     when (navigationPushPull()) {
         NavigationPushPull.FORWARD -> return enterSettings()
@@ -226,6 +244,10 @@ fun AnimatedContentTransitionScope<NavBackStackEntry>.enterTransition(): EnterTr
 fun AnimatedContentTransitionScope<NavBackStackEntry>.exitTransition(): ExitTransition {
     val fromRoute = initialState.destination.route
     val toRoute = targetState.destination.route
+
+    if (isSettingsTileTransition()) {
+        return fadeOut(tween(SettingsTileTransitionMillis, easing = ANIM_EASING))
+    }
 
     when (navigationPushPull()) {
         NavigationPushPull.FORWARD -> return exitSettings()

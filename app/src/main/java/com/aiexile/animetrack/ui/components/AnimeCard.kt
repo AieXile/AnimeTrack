@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -475,6 +476,7 @@ private fun AnimeCoverWithStatus(
     // 封面圆角风格由设置下发：四角全圆时卡面与详情封面静止形态一致，
     // 共享元素转场无需再做底部圆角插值，直接用统一静态形状即可
     val coverFullyRounded = LocalCardCoverFullyRounded.current
+    val homeCoverFlight = sharedElementKeyPrefix.isEmpty()
 
     // 共享元素转场时圆角随进度连续插值（底部直角→圆角），避免两侧静态
     // clip 切换导致的跳变；非转场场景保持静态 CoverTopShape。
@@ -487,12 +489,14 @@ private fun AnimeCoverWithStatus(
             animatedVisibilityScope = animatedVisibilityScope!!,
             cornerRadius = CardCornerRadius,
             detailSide = false,
+            homeFlight = homeCoverFlight,
             animationActive = {
                 sharedTransitionScope!!.isTransitionActive && coverContentState!!.isMatchFound
             }
         )
         else -> CoverTopShape
     }
+    val imageClip = Modifier.clipCover(coverClipShape, inSharedLayer = homeCoverFlight && enableSharedElement)
 
     Box(
         modifier = modifier
@@ -529,11 +533,12 @@ private fun AnimeCoverWithStatus(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(coverClipShape)
+                    .then(imageClip)
             )
         } else {
             EmptyCoverPlaceholder(
-                shape = coverClipShape
+                modifier = imageClip,
+                shape = RectangleShape
             )
         }
 

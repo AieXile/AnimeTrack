@@ -1,45 +1,33 @@
 package com.aiexile.animetrack.ui.settings
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import com.aiexile.animetrack.ui.icons.rememberAppIconPainter
 import com.aiexile.animetrack.ui.icons.AppIcon
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import com.aiexile.animetrack.ui.components.SquircleShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -50,128 +38,130 @@ fun SettingsGroup(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        modifier = modifier,
-        shape = SquircleShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            subtitle?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(modifier = Modifier.height(16.dp))
-            content()
+    Column(modifier = modifier.fillMaxWidth()) {
+        SettingsSectionHeading(title, subtitle, Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = SquircleShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) { content() }
         }
     }
 }
 
-/**
- * 可展开/收起的设置分组。
- *
- * 标题行右侧带有圆圈箭头标识，点击标题行切换展开状态。
- * 收起时仅显示标题（及可选副标题）；展开时显示标题 + 分隔线 + 内容。
- *
- * @param expanded 初始是否展开，默认收起
- * @param subtitle 副标题，显示在标题行下方
- * @param showSubtitle 是否显示副标题，默认显示
- */
 @Composable
-fun ExpandableSettingsGroup(
-    title: String,
-    modifier: Modifier = Modifier,
-    expanded: Boolean = false,
-    subtitle: String? = null,
-    showSubtitle: Boolean = true,
-    content: @Composable () -> Unit
-) {
-    var isExpanded by rememberSaveable { mutableStateOf(expanded) }
-    val arrowRotation by animateFloatAsState(
-        targetValue = if (isExpanded) 180f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioLowBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "arrowRotation"
-    )
-    val interactionSource = remember { MutableInteractionSource() }
+internal fun SettingsSectionHeading(title: String, subtitle: String? = null, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.semantics { heading() }
+        )
+        if (subtitle != null) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
 
-    Surface(
-        modifier = modifier,
-        shape = SquircleShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+@Composable
+internal fun SettingsActionCard(
+    title: String,
+    icon: AppIcon,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    compact: Boolean = false
+) {
+    val shape = SquircleShape(18.dp)
+    val colors = MaterialTheme.colorScheme
+    val action = Modifier.clip(shape)
+        .background(if (compact) colors.surface else colors.surfaceContainerLow)
+        .then(modifier)
+        .border(1.dp, if (compact) colors.outlineVariant else Color.Transparent, shape)
+        .clickable(role = Role.Button, onClick = onClick)
+        .heightIn(min = 64.dp)
+        .padding(horizontal = 14.dp, vertical = 10.dp)
+    if (compact) {
+        Column(action, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsActionIcon(icon)
+            SettingsCardLabel(title, description, Modifier)
+        }
+    } else {
+        Row(
+            modifier = action.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SettingsActionIcon(icon)
+            SettingsCardLabel(title, description, Modifier.weight(1f))
+            Icon(
+                rememberAppIconPainter(AppIcon.KEYBOARD_ARROW_RIGHT),
+                contentDescription = null,
+                tint = colors.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsActionIcon(icon: AppIcon) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier.size(40.dp).clip(SquircleShape(12.dp)).background(colors.surface),
+        contentAlignment = Alignment.Center
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = { isExpanded = !isExpanded }
-                    )
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = rememberAppIconPainter(AppIcon.KEYBOARD_ARROW_DOWN),
-                            contentDescription = null,
-                            modifier = Modifier.rotate(arrowRotation),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                if (showSubtitle && subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
-                }
-            }
-            AnimatedVisibility(
-                visible = isExpanded,
-                enter = expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ) + fadeIn(animationSpec = tween(300)),
-                exit = shrinkVertically(
-                    animationSpec = tween(200)
-                ) + fadeOut(animationSpec = tween(200))
-            ) {
-                Column {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    content()
-                }
-            }
+        Icon(rememberAppIconPainter(icon), null, tint = colors.onSurface)
+    }
+}
+
+@Composable
+internal fun SettingsToggleCard(
+    title: String,
+    description: String?,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: AppIcon? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(SquircleShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .then(modifier)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
+            .heightIn(min = 64.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (icon != null) Icon(rememberAppIconPainter(icon), null, Modifier.size(21.dp))
+        SettingsCardLabel(title, description, Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+    }
+}
+
+@Composable
+private fun SettingsCardLabel(title: String, description: String?, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        if (description != null) {
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

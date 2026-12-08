@@ -1,57 +1,63 @@
 package com.aiexile.animetrack.ui.player.settings
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Icon
+import com.aiexile.animetrack.ui.icons.rememberAppIconPainter
+import com.aiexile.animetrack.ui.settings.SettingsPreviewWindow
+import com.aiexile.animetrack.ui.settings.SettingsToggleCard
+import kotlinx.coroutines.CoroutineScope
+import com.aiexile.animetrack.ui.settings.rememberHighlightModifier
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextAlign
+import com.aiexile.animetrack.ui.settings.SettingsTileGrid
+import com.aiexile.animetrack.ui.settings.SettingsCheckTile
+import com.aiexile.animetrack.ui.settings.SettingsSectionHeading
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import com.aiexile.animetrack.ui.components.SquircleShape
+import com.aiexile.animetrack.ui.settings.SettingsGroup
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.aiexile.animetrack.R
 import com.aiexile.animetrack.data.SettingsRepository
-import com.aiexile.animetrack.ui.components.AppSwitch
-import com.aiexile.animetrack.ui.components.chrome.AppScaffold
-import com.aiexile.animetrack.ui.components.settings.SettingsOption
-import com.aiexile.animetrack.ui.components.settings.SettingsOptionHost
-import com.aiexile.animetrack.ui.components.settings.SettingsOptionRow
 import com.aiexile.animetrack.ui.icons.AppIcon
-import com.aiexile.animetrack.ui.icons.rememberAppIconPainter
 import kotlinx.coroutines.launch
-
-/** 设置项选项弹层的行距：与播放器设置已有的行距保持一致 */
-private val PlayerSettingRowVerticalPadding = 14.dp
 
 /** 默认播放速度候选：0.5x – 2.0x */
 private val DefaultSpeedOptions = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
-/** 长按加速速度候选：1.5x – 5.0x（7 项，正好是选项菜单的最大可见行数） */
+/** 长按加速速度候选：1.5x – 5.0x */
 private val LongPressSpeedOptions = listOf(1.5f, 2.0f, 2.5f, 3.0f, 3.5f, 4.0f, 5.0f)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerPreferencesScreen(
-    onBack: () -> Unit,
-    settingsRepository: SettingsRepository
+internal fun PlayerPreferencePanel(
+    section: String,
+    settingsRepository: SettingsRepository,
+    highlightKey: String?,
+    scope: CoroutineScope
 ) {
-    val scope = rememberCoroutineScope()
 
     val defaultSpeed by settingsRepository.playerDefaultSpeed.collectAsStateWithLifecycle(initialValue = 1f)
     val defaultVideoScale by settingsRepository.playerDefaultVideoScale.collectAsStateWithLifecycle(
@@ -64,184 +70,211 @@ fun PlayerPreferencesScreen(
     val updateProgressOnComplete by settingsRepository.playerUpdateProgressOnComplete.collectAsStateWithLifecycle(initialValue = true)
     val longPressSpeed by settingsRepository.playerLongPressSpeed.collectAsStateWithLifecycle(initialValue = 2f)
 
-    AppScaffold(
-        title = stringResource(R.string.player_settings_title),
-        onBack = onBack
-    ) { chrome ->
-        // 选项菜单宿主包住内容；玻璃档的采样源挂在内部内容根上，
-        // 菜单自身在采样源之外，避免自采样（规范 §7.2）
-        SettingsOptionHost(
-            modifier = Modifier.fillMaxSize(),
-            topInset = chrome.topInset,
-            bottomInset = chrome.bottomInset,
-            sources = chrome.sources
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(chrome.layout)
-                    .padding(horizontal = 24.dp)
-                    .verticalScroll(rememberScrollState())
-                    // 玻璃档内容层自垫顶/底内边距
-                    .padding(chrome.content)
-            ) {
-                Spacer(modifier = Modifier.size(8.dp))
-
-                // 默认播放速度
-                SettingsOptionRow(
+    when (section) {
+        "speed" -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            PlaybackPreferencesPreview(defaultSpeed, longPressSpeed, rememberPosition, autoPlayNext, updateProgressOnComplete)
+            SettingsGroup(title = stringResource(R.string.settings_player_speed)) {
+                SpeedChoices(
                     title = stringResource(R.string.player_settings_default_speed),
-                    options = DefaultSpeedOptions.map { SettingsOption(it, "${it}x") },
+                    options = DefaultSpeedOptions,
+                    modifier = rememberHighlightModifier("default_speed", highlightKey),
                     selected = defaultSpeed,
-                    onSelected = { speed ->
-                        scope.launch { settingsRepository.setPlayerDefaultSpeed(speed) }
-                    },
-                    leading = rememberAppIconPainter(AppIcon.SPEED),
-                    verticalPadding = PlayerSettingRowVerticalPadding
+                    onSelect = { speed -> scope.launch { settingsRepository.setPlayerDefaultSpeed(speed) } }
                 )
-
-                // 长按加速速度
-                SettingsOptionRow(
+                SpeedChoices(
                     title = stringResource(R.string.player_settings_long_press_speed),
-                    subtitle = stringResource(R.string.player_settings_long_press_speed_hint),
-                    options = LongPressSpeedOptions.map { SettingsOption(it, "${it}x") },
+                    description = stringResource(R.string.player_settings_long_press_speed_hint),
+                    options = LongPressSpeedOptions,
+                    modifier = rememberHighlightModifier("long_press_speed", highlightKey),
                     selected = longPressSpeed,
-                    onSelected = { speed ->
-                        scope.launch { settingsRepository.setPlayerLongPressSpeed(speed) }
-                    },
-                    leading = rememberAppIconPainter(AppIcon.FAST_FORWARD),
-                    verticalPadding = PlayerSettingRowVerticalPadding
+                    onSelect = { speed -> scope.launch { settingsRepository.setPlayerLongPressSpeed(speed) } }
                 )
-
-                SettingDivider()
-
-                SettingsOptionRow(
-                    title = stringResource(R.string.player_settings_default_video_scale),
-                    options = listOf(
-                        SettingsOption(0, stringResource(R.string.player_scale_fit)),
-                        SettingsOption(1, stringResource(R.string.player_scale_fill)),
-                        SettingsOption(2, stringResource(R.string.player_scale_crop))
-                    ),
-                    selected = defaultVideoScale,
-                    onSelected = { scale ->
-                        scope.launch { settingsRepository.setPlayerDefaultVideoScale(scale) }
-                    },
-                    leading = rememberAppIconPainter(AppIcon.FULLSCREEN),
-                    verticalPadding = PlayerSettingRowVerticalPadding
-                )
-
-                SwitchRow(
-                    icon = rememberAppIconPainter(AppIcon.SCREEN_ROTATION),
+            }
+        }
+        "picture" -> SettingsGroup(title = stringResource(R.string.settings_player_picture)) {
+            PictureChoices(
+                modifier = rememberHighlightModifier("scale", highlightKey),
+                selected = defaultVideoScale,
+                onSelect = { scale -> scope.launch { settingsRepository.setPlayerDefaultVideoScale(scale) } }
+            )
+            SettingsTileGrid(2) { tile ->
+                SettingsCheckTile(
+                    modifier = tile.then(rememberHighlightModifier("landscape", highlightKey)),
+                    icon = AppIcon.SCREEN_ROTATION,
                     title = stringResource(R.string.player_auto_landscape),
-                    subtitle = stringResource(R.string.player_settings_auto_landscape_hint),
+                    description = stringResource(R.string.player_settings_auto_landscape_hint),
                     checked = autoLandscape,
-                    onCheckedChange = { enabled ->
+                    onChange = { enabled ->
                         scope.launch { settingsRepository.setPlayerAutoLandscape(enabled) }
                     }
                 )
-
-                SettingDivider()
-
-                // 记忆播放位置
-                SwitchRow(
-                    icon = rememberAppIconPainter(AppIcon.BOOKMARKS),
-                    title = stringResource(R.string.player_settings_remember_position),
-                    subtitle = stringResource(R.string.player_settings_remember_position_hint),
-                    checked = rememberPosition,
-                    onCheckedChange = { enabled ->
-                        scope.launch { settingsRepository.setPlayerRememberPosition(enabled) }
-                    }
-                )
-
-                // 自动播放下一集
-                SwitchRow(
-                    icon = rememberAppIconPainter(AppIcon.SKIP_NEXT),
-                    title = stringResource(R.string.player_settings_auto_play_next),
-                    subtitle = stringResource(R.string.player_settings_auto_play_next_hint),
-                    checked = autoPlayNext,
-                    onCheckedChange = { enabled ->
-                        scope.launch { settingsRepository.setPlayerAutoPlayNext(enabled) }
-                    }
-                )
-
-                // 播放完成后更新追番进度
-                SwitchRow(
-                    icon = rememberAppIconPainter(AppIcon.CHECK_CIRCLE),
-                    title = stringResource(R.string.player_settings_update_progress),
-                    subtitle = stringResource(R.string.player_settings_update_progress_hint),
-                    checked = updateProgressOnComplete,
-                    onCheckedChange = { enabled ->
-                        scope.launch { settingsRepository.setPlayerUpdateProgressOnComplete(enabled) }
-                    }
-                )
-
-                // 硬件加速
-                SwitchRow(
-                    icon = rememberAppIconPainter(AppIcon.MEMORY),
+                SettingsCheckTile(
+                    modifier = tile.then(rememberHighlightModifier("hardware", highlightKey)),
+                    icon = AppIcon.MEMORY,
                     title = stringResource(R.string.player_settings_hardware_acceleration),
-                    subtitle = stringResource(R.string.player_settings_hardware_acceleration_hint),
+                    description = stringResource(R.string.player_settings_hardware_acceleration_hint),
                     checked = hardwareAcceleration,
-                    onCheckedChange = { enabled ->
+                    onChange = { enabled ->
                         scope.launch { settingsRepository.setPlayerHardwareAcceleration(enabled) }
                     }
                 )
+            }
+        }
+        "progress" -> SettingsGroup(title = stringResource(R.string.settings_player_continuity)) {
+            SettingsToggleCard(
+                modifier = rememberHighlightModifier("remember_position", highlightKey),
+                icon = AppIcon.BOOKMARKS,
+                title = stringResource(R.string.player_settings_remember_position),
+                description = stringResource(R.string.player_settings_remember_position_hint),
+                checked = rememberPosition,
+                onCheckedChange = { enabled ->
+                    scope.launch { settingsRepository.setPlayerRememberPosition(enabled) }
+                }
+            )
 
-                Spacer(modifier = Modifier.size(24.dp))
+            SettingsToggleCard(
+                modifier = rememberHighlightModifier("auto_next", highlightKey),
+                icon = AppIcon.SKIP_NEXT,
+                title = stringResource(R.string.player_settings_auto_play_next),
+                description = stringResource(R.string.player_settings_auto_play_next_hint),
+                checked = autoPlayNext,
+                onCheckedChange = { enabled ->
+                    scope.launch { settingsRepository.setPlayerAutoPlayNext(enabled) }
+                }
+            )
+
+            SettingsToggleCard(
+                modifier = rememberHighlightModifier("update_progress", highlightKey),
+                icon = AppIcon.SYNC,
+                title = stringResource(R.string.player_settings_update_progress),
+                description = stringResource(R.string.player_settings_update_progress_hint),
+                checked = updateProgressOnComplete,
+                onCheckedChange = { enabled ->
+                    scope.launch { settingsRepository.setPlayerUpdateProgressOnComplete(enabled) }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpeedChoices(
+    title: String,
+    options: List<Float>,
+    selected: Float,
+    onSelect: (Float) -> Unit,
+    description: String? = null,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        if (description != null) {
+            Text(description, style = MaterialTheme.typography.bodyMedium)
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            options.forEach { option ->
+                val isSelected = selected == option
+                val colors = MaterialTheme.colorScheme
+                val shape = SquircleShape(12.dp)
+                Text(
+                    text = option.toString() + "x",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (isSelected) colors.onPrimary else colors.onSurface,
+                    modifier = Modifier
+                        .clip(shape)
+                        .background(if (isSelected) colors.primary else colors.surface)
+                        .border(2.dp, if (isSelected) colors.primary else Color.Transparent, shape)
+                        .selectable(isSelected, role = Role.RadioButton) { onSelect(option) }
+                        .defaultMinSize(minHeight = 48.dp)
+                        .padding(horizontal = 12.dp, vertical = 14.dp)
+                )
             }
         }
     }
 }
 
-/** 行间细分隔线 */
 @Composable
-private fun SettingDivider() {
-    HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-        modifier = Modifier.padding(vertical = 6.dp)
-    )
+private fun PictureChoices(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val labels = listOf(R.string.player_scale_fit, R.string.player_scale_fill, R.string.player_scale_crop)
+    val colors = MaterialTheme.colorScheme
+    SettingsSectionHeading(stringResource(R.string.player_settings_default_video_scale))
+    Row(
+        modifier = modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        labels.forEachIndexed { index, label ->
+            val active = selected == index
+            val shape = SquircleShape(12.dp)
+            Column(
+                modifier = Modifier.weight(1f).clip(shape)
+                    .background(if (active) colors.primary else colors.surface)
+                    .border(1.dp, if (active) colors.primary else colors.outlineVariant, shape)
+                    .selectable(active, role = Role.RadioButton) { onSelect(index) }
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(42.dp).clip(SquircleShape(6.dp))
+                        .background(colors.surface).border(1.dp, colors.outline, SquircleShape(6.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(if (index == 0) 0.72f else 1f)
+                            .fillMaxHeight(if (index == 0) 0.64f else 1f)
+                            .background(colors.primary.copy(alpha = 0.35f))
+                    )
+                    Box(
+                        Modifier.fillMaxWidth(if (index == 2) 0.62f else 0.4f).height(2.dp)
+                            .background(colors.onSurfaceVariant)
+                    )
+                }
+                Text(stringResource(label), color = if (active) colors.onPrimary else colors.onSurface,
+                    style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+            }
+        }
+    }
 }
 
-/** 开关型设置行（图标 + 标题 + 描述 + 开关） */
 @Composable
-private fun SwitchRow(
-    icon: Painter,
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+private fun PlaybackPreferencesPreview(
+    defaultSpeed: Float,
+    longPressSpeed: Float,
+    resume: Boolean,
+    autoNext: Boolean,
+    updateProgress: Boolean
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = PlayerSettingRowVerticalPadding),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            painter = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp)
-        )
+    val colors = MaterialTheme.colorScheme
+    SettingsPreviewWindow {
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 16.dp)
+            modifier = Modifier.fillMaxWidth().clip(SquircleShape(14.dp))
+                .background(colors.inverseSurface).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = subtitle,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 2.dp)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(rememberAppIconPainter(AppIcon.PLAY_CIRCLE), null, Modifier.size(22.dp), colors.inverseOnSurface)
+                Text(
+                    stringResource(R.string.settings_preview_speed, defaultSpeed.toString(), longPressSpeed.toString()),
+                    color = colors.inverseOnSurface,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(SquircleShape(2.dp))
+                .background(colors.inverseOnSurface.copy(alpha = 0.28f))) {
+                if (resume) Box(Modifier.fillMaxWidth(0.38f).fillMaxHeight().background(colors.inverseOnSurface))
+            }
+            if (resume || autoNext || updateProgress) {
+                val active = buildList {
+                    if (resume) add(stringResource(R.string.settings_preview_resume))
+                    if (autoNext) add(stringResource(R.string.settings_preview_next))
+                    if (updateProgress) add(stringResource(R.string.settings_preview_track))
+                }
+                Text(active.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = colors.inverseOnSurface)
+            }
         }
-        AppSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange
-        )
     }
 }

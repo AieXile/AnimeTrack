@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,8 +44,6 @@ import com.aiexile.animetrack.ui.components.ShimmerText
 import com.aiexile.animetrack.ui.components.SquircleShape
 import com.aiexile.animetrack.ui.components.chrome.AppScaffold
 import com.aiexile.animetrack.ui.components.settings.SettingsOption
-import com.aiexile.animetrack.ui.components.settings.SettingsOptionHost
-import com.aiexile.animetrack.ui.components.settings.SettingsOptionRow
 import com.aiexile.animetrack.ui.icons.AppIcon
 import com.aiexile.animetrack.ui.icons.rememberAppIconPainter
 import com.aiexile.animetrack.util.formatDateTime
@@ -123,194 +120,177 @@ fun WebDAVSyncScreen(
             }
         }
     ) { chrome ->
-        SettingsOptionHost(
-            modifier = Modifier.fillMaxSize(),
-            topInset = chrome.topInset,
-            bottomInset = chrome.bottomInset,
-            sources = chrome.sources
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(chrome.layout)
-            ) {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
-                    // 玻璃档由内容层垫出顶栏与导航栏空间
-                    contentPadding = chrome.content,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item { Spacer(modifier = Modifier.height(4.dp)) }
-
-                    item {
-                        SettingsGroup(title = stringResource(R.string.webdav_sync_title)) {
-                            Column {
-                                AppOutlinedTextField(
-                                    value = webdavUrl,
-                                    onValueChange = { viewModel.webdavUrl.value = it },
-                                    label = { Text(stringResource(R.string.webdav_sync_server_address)) },
-                                    placeholder = { Text("https://dav.jianguoyun.com/dav/") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                AppOutlinedTextField(
-                                    value = webdavUsername,
-                                    onValueChange = { viewModel.webdavUsername.value = it },
-                                    label = { Text(stringResource(R.string.webdav_sync_username)) },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                AppOutlinedTextField(
-                                    value = webdavPassword,
-                                    onValueChange = { viewModel.webdavPassword.value = it },
-                                    label = { Text(stringResource(R.string.webdav_sync_password)) },
-                                    visualTransformation = PasswordVisualTransformation(),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                Button(
-                                    onClick = {
-                                        keyboardController?.hide()
-                                        viewModel.testConnection()
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = SquircleShape(12.dp),
-                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+        Box(Modifier.fillMaxSize()) {
+            SettingsDeck(
+                chrome,
+                listOf(
+                    SettingsSection("backup", R.string.settings_deck_operations, AppIcon.CLOUD_UPLOAD),
+                    SettingsSection("server", R.string.settings_deck_connection, AppIcon.CLOUD)
+                )
+            ) { section, _ ->
+                when (section) {
+                    "server" -> {
+                        item {
+                            SettingsGroup(title = stringResource(R.string.settings_webdav_connection)) {
+                                Column {
+                                    AppOutlinedTextField(
+                                        value = webdavUrl,
+                                        onValueChange = { viewModel.webdavUrl.value = it },
+                                        label = { Text(stringResource(R.string.webdav_sync_server_address)) },
+                                        placeholder = { Text("https://dav.jianguoyun.com/dav/") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
                                     )
-                                ) {
-                                    Text(stringResource(R.string.webdav_sync_test_connection))
-                                }
 
-                                Spacer(modifier = Modifier.height(16.dp))
+                                    Spacer(modifier = Modifier.height(8.dp))
 
-                                // 备份策略：改为一行当前值 + 选项弹层
-                                SettingsOptionRow(
-                                    title = stringResource(R.string.webdav_sync_backup_strategy),
-                                    subtitle = stringResource(R.string.webdav_sync_strategy_affects_restore),
-                                    options = backupFormatOptions,
-                                    selected = backupStrategy,
-                                    onSelected = { value -> viewModel.backupStrategy.value = value }
-                                )
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                // 恢复模式：改为一行当前值 + 选项弹层
-                                SettingsOptionRow(
-                                    title = stringResource(R.string.webdav_sync_restore_mode),
-                                    options = restoreModeOptions,
-                                    selected = restoreMode,
-                                    onSelected = { value -> viewModel.restoreMode.value = value }
-                                )
-
-                                Spacer(modifier = Modifier.height(16.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Button(
-                                        onClick = { viewModel.backupNow() },
-                                        modifier = Modifier.weight(1f),
-                                        shape = SquircleShape(12.dp)
-                                    ) {
-                                        Icon(
-                                            painter = rememberAppIconPainter(AppIcon.CLOUD_UPLOAD),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(stringResource(R.string.webdav_sync_backup_now))
-                                    }
-                                    Button(
-                                        onClick = { viewModel.restoreNow() },
-                                        modifier = Modifier.weight(1f),
-                                        shape = SquircleShape(12.dp)
-                                    ) {
-                                        Icon(
-                                            painter = rememberAppIconPainter(AppIcon.CLOUD_DOWNLOAD),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(stringResource(R.string.webdav_sync_restore_now))
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                Button(
-                                    onClick = onNavigateAutoSync,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = SquircleShape(12.dp),
-                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    AppOutlinedTextField(
+                                        value = webdavUsername,
+                                        onValueChange = { viewModel.webdavUsername.value = it },
+                                        label = { Text(stringResource(R.string.webdav_sync_username)) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
                                     )
-                                ) {
-                                    Icon(
-                                        painter = rememberAppIconPainter(AppIcon.CLOUD_UPLOAD),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(stringResource(R.string.webdav_sync_auto_sync))
-                                }
 
-                                if (lastSyncTime > 0L) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    AppOutlinedTextField(
+                                        value = webdavPassword,
+                                        onValueChange = { viewModel.webdavPassword.value = it },
+                                        label = { Text(stringResource(R.string.webdav_sync_password)) },
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
                                     Spacer(modifier = Modifier.height(12.dp))
-                                    Text(
-                                        text = stringResource(R.string.webdav_sync_last_manual_sync, formatDateTime(lastSyncTime)),
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
 
-                                if (lastAutoSyncTime > 0L) {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = stringResource(R.string.webdav_sync_last_auto_sync, formatDateTime(lastAutoSyncTime)),
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Button(
+                                        onClick = {
+                                            keyboardController?.hide()
+                                            viewModel.testConnection()
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = SquircleShape(12.dp),
+                                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    ) {
+                                        Text(stringResource(R.string.webdav_sync_test_connection))
+                                    }
+
                                 }
                             }
                         }
                     }
-
-                    item { Spacer(modifier = Modifier.height(80.dp)) }
-                }
-
-                if (isLoading) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            CircularProgressIndicator()
-                            Spacer(modifier = Modifier.height(12.dp))
-                            ShimmerText(
-                                text = loadingMessage,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 14.sp
+                    "backup" -> {
+                        item {
+                            SettingsActionCard(
+                                title = stringResource(R.string.webdav_sync_auto_sync),
+                                icon = AppIcon.CLOUD_UPLOAD,
+                                onClick = onNavigateAutoSync
                             )
                         }
+
+                        item {
+                            SettingsGroup(title = stringResource(R.string.settings_webdav_operations)) {
+                                Column {
+                                    SettingsSectionHeading(
+                                        stringResource(R.string.webdav_sync_backup_strategy),
+                                        stringResource(R.string.webdav_sync_strategy_affects_restore)
+                                    )
+                                    SettingsInlineChoices(
+                                        options = backupFormatOptions,
+                                        selected = backupStrategy,
+                                        onSelect = { value -> viewModel.backupStrategy.value = value }
+                                    )
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    // 恢复模式：改为一行当前值 + 选项弹层
+                                    SettingsSectionHeading(stringResource(R.string.webdav_sync_restore_mode))
+                                    SettingsInlineChoices(
+                                        options = restoreModeOptions,
+                                        selected = restoreMode,
+                                        onSelect = { value -> viewModel.restoreMode.value = value }
+                                    )
+
+                                    Spacer(modifier = Modifier.height(16.dp))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(
+                                            onClick = { viewModel.backupNow() },
+                                            modifier = Modifier.weight(1f),
+                                            shape = SquircleShape(12.dp)
+                                        ) {
+                                            Icon(
+                                                painter = rememberAppIconPainter(AppIcon.CLOUD_UPLOAD),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(stringResource(R.string.webdav_sync_backup_now))
+                                        }
+                                        Button(
+                                            onClick = { viewModel.restoreNow() },
+                                            modifier = Modifier.weight(1f),
+                                            shape = SquircleShape(12.dp)
+                                        ) {
+                                            Icon(
+                                                painter = rememberAppIconPainter(AppIcon.CLOUD_DOWNLOAD),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(stringResource(R.string.webdav_sync_restore_now))
+                                        }
+                                    }
+
+                                    if (lastSyncTime > 0L) {
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        Text(
+                                            text = stringResource(R.string.webdav_sync_last_manual_sync, formatDateTime(lastSyncTime)),
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    if (lastAutoSyncTime > 0L) {
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text(
+                                            text = stringResource(R.string.webdav_sync_last_auto_sync, formatDateTime(lastAutoSyncTime)),
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        CircularProgressIndicator()
+                        Spacer(modifier = Modifier.height(12.dp))
+                        ShimmerText(
+                            text = loadingMessage,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 14.sp
+                        )
                     }
                 }
             }

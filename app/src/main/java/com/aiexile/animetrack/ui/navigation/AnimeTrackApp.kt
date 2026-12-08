@@ -49,6 +49,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.BackHandler
@@ -132,7 +133,9 @@ import com.aiexile.animetrack.ui.home.HomeViewModel
 import com.aiexile.animetrack.ui.onboarding.OnboardingScreen
 import com.aiexile.animetrack.ui.schedule.ScheduleScreen
 import com.aiexile.animetrack.ui.settings.EmailBindDialog
+import com.aiexile.animetrack.ui.settings.LocalSettingsTileTransition
 import com.aiexile.animetrack.ui.settings.SettingsScreen
+import com.aiexile.animetrack.ui.settings.SettingsTileTransitionSource
 import com.aiexile.animetrack.ui.player.PlayerScreen
 import com.aiexile.animetrack.ui.player.webdav.WebDAVBrowseScreen
 import com.aiexile.animetrack.ui.favorites.FavoritesScreen
@@ -634,31 +637,38 @@ fun AnimeTrackApp(
                 composable(
                     route = Routes.MAIN,
                     arguments = Routes.mainArguments
-                ) { _ ->
-                    MainScreen(
-                        mainPages = mainPages,
-                        pagerState = pagerState,
-                        isPagerScrollEnabled = isPagerScrollEnabled.value,
-                        navigationStyle = navigationStyle,
-                        useSideNavigation = useSideNavigation,
-                        paneNavController = paneState.navController,
-                        paneWidth = paneState.paneWidth,
-                        settingsRepository = settingsRepository,
-                        homeViewModel = homeViewModel,
-                        gridState = gridState,
-                        settingsListState = settingsListState,
-                        updateViewModel = updateViewModel,
-                        announcementViewModel = announcementViewModel,
-                        authManager = bangumiAuthManager,
-                        bilibiliAuthManager = bilibiliAuthManager,
-                        userAuthManager = userAuthManager,
-                        hazeState = hazeState,
-                        navBackdrop = navBackdrop,
-                        onNavigateToScreen = onNavigateToScreen,
-                        onPagerScrollEnabledChange = { isPagerScrollEnabled.value = it },
-                        sharedTransitionScope = this@SharedTransitionLayout,
-                        animatedVisibilityScope = this@composable
-                    )
+                ) { entry ->
+                    val tileTransition = if (useSideNavigation) null else {
+                        remember(entry, this@composable, this@SharedTransitionLayout) {
+                            SettingsTileTransitionSource(this@SharedTransitionLayout, this@composable, entry)
+                        }
+                    }
+                    CompositionLocalProvider(LocalSettingsTileTransition provides tileTransition) {
+                        MainScreen(
+                            mainPages = mainPages,
+                            pagerState = pagerState,
+                            isPagerScrollEnabled = isPagerScrollEnabled.value,
+                            navigationStyle = navigationStyle,
+                            useSideNavigation = useSideNavigation,
+                            paneNavController = paneState.navController,
+                            paneWidth = paneState.paneWidth,
+                            settingsRepository = settingsRepository,
+                            homeViewModel = homeViewModel,
+                            gridState = gridState,
+                            settingsListState = settingsListState,
+                            updateViewModel = updateViewModel,
+                            announcementViewModel = announcementViewModel,
+                            authManager = bangumiAuthManager,
+                            bilibiliAuthManager = bilibiliAuthManager,
+                            userAuthManager = userAuthManager,
+                            hazeState = hazeState,
+                            navBackdrop = navBackdrop,
+                            onNavigateToScreen = onNavigateToScreen,
+                            onPagerScrollEnabledChange = { isPagerScrollEnabled.value = it },
+                            sharedTransitionScope = this@SharedTransitionLayout,
+                            animatedVisibilityScope = this@composable
+                        )
+                    }
                 }
 
                 // 详情页 + 设置子页：全屏 NavHost 与大屏 pane NavHost 共用注册
@@ -1305,6 +1315,7 @@ internal fun MainPagerContent(
         )
         "settings" -> SettingsScreen(
             showBottomBar = false,
+            isCurrentPage = pagerState.settledPage == page,
             onNavigateAbout = { onNavigateToScreen(Routes.ABOUT) },
             onOpenAnnouncements = { announcementViewModel.open() },
             onNavigatePrivacyPolicy = { onNavigateToScreen(Routes.PRIVACY_POLICY) },
@@ -1316,7 +1327,6 @@ internal fun MainPagerContent(
             onNavigateWidgetGuide = { onNavigateToScreen(Routes.WIDGET_GUIDE) },
             onNavigateLogin = { onNavigateToScreen(Routes.LOGIN) },
             onNavigateBangumiProxy = { onNavigateToScreen(Routes.BANGUMI_PROXY) },
-            onNavigateFontSettings = { onNavigateToScreen(Routes.FONT_SETTINGS) },
             onNavigateFeedback = { onNavigateToScreen(Routes.FEEDBACK) },
             onNavigatePlayback = { onNavigateToScreen(Routes.PLAYER_SETTINGS) },
             onNavigate = { },

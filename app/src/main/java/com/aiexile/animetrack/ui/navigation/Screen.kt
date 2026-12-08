@@ -18,6 +18,10 @@ object Routes {
      */
     const val ANIME_DETAIL = "animeDetail/{animeId}?sharedKeyPrefix={sharedKeyPrefix}"
     const val ABOUT = "about"
+    const val SETTINGS_HELP = "settingsHelp"
+    const val DEVELOPER_NOTES = "developerNotes"
+    const val DEVELOPER_NOTE = "developerNote/{noteId}"
+    fun developerNote(noteId: String) = "developerNote/$noteId"
     const val NAVIGATION_CUSTOMIZE = "navigationCustomize"
     const val APPEARANCE = "appearance"
     const val FEATURES = "features"
@@ -206,7 +210,7 @@ object Routes {
 
     /** 设置子页面路由集合（用于动画判断） */
     val settingsSubRoutes = setOf(
-        ABOUT, NAVIGATION_CUSTOMIZE, APPEARANCE, FEATURES,
+        ABOUT, SETTINGS_HELP, DEVELOPER_NOTES, DEVELOPER_NOTE, NAVIGATION_CUSTOMIZE, APPEARANCE, FEATURES,
         DATA_MANAGE, WEBDAV_SYNC, WEBDAV_AUTO_SYNC,
         LOGIN, BILIBILI_LOGIN, BANGUMI_LOGIN, BANGUMI_ACCOUNT,
         DEVELOPER, UPDATE_NOTIFICATION, WIDGET_GUIDE, DAILY_BROADCAST,
@@ -228,7 +232,7 @@ object Routes {
      * 匹配时需比较首段路由名（见 [isPaneRoute]）。
      */
     val paneRoutes = setOf(
-        ANIME_DETAIL, ABOUT, NAVIGATION_CUSTOMIZE, APPEARANCE, FEATURES,
+        ANIME_DETAIL, ABOUT, SETTINGS_HELP, DEVELOPER_NOTES, DEVELOPER_NOTE, NAVIGATION_CUSTOMIZE, APPEARANCE, FEATURES,
         DATA_MANAGE, WEBDAV_SYNC, WEBDAV_AUTO_SYNC,
         LOGIN, BILIBILI_LOGIN, BANGUMI_LOGIN, BANGUMI_ACCOUNT,
         DEVELOPER, UPDATE_NOTIFICATION, WIDGET_GUIDE, DAILY_BROADCAST, PLAYER_SETTINGS, PLAYER_PREFERENCES,
@@ -251,6 +255,12 @@ object Routes {
 
     /** 二级页面过渡对（parent → child），使用 Set<Pair> 避免重复 key 覆盖 */
     val secondaryTransitions = setOf(
+        APPEARANCE to NAVIGATION_CUSTOMIZE,
+        APPEARANCE to FONT_SETTINGS,
+        FEATURES to UPDATE_NOTIFICATION,
+        SETTINGS_HELP to WIDGET_GUIDE,
+        SETTINGS_HELP to FEEDBACK,
+        DEVELOPER_NOTES to DEVELOPER_NOTE,
         DATA_MANAGE to WEBDAV_SYNC,
         WEBDAV_SYNC to WEBDAV_AUTO_SYNC,
         LOGIN to BILIBILI_LOGIN,
@@ -265,13 +275,13 @@ object Routes {
         ABOUT to PRIVACY_POLICY,
         DATA_MANAGE to WEBDAV_BROWSE,
         DEVELOPER to PLAYER_SETTINGS,
-        PLAYER_SETTINGS to PLAYER_PREFERENCES,
         PLAYER_SETTINGS to PLAYER_WEBDAV_CONFIG,
         // 视频播放设置 → WebDAV 媒体浏览：pop 返回时走 isSecondaryBackward，
         // 底层页放大淡入就位（否则误入"设置子页间过渡"分支，底层页从右滑入导致退出观感异常）
         PLAYER_SETTINGS to WEBDAV_BROWSE,
         PLAYER_SETTINGS to MEDIA_LIBRARY,
         PLAYER_SETTINGS to LOCAL_MEDIA,
+        PLAYER_SETTINGS to PLAYER_PREFERENCES,
         PLAYER_SETTINGS to WEB_PLAYBACK,
         LOCAL_MEDIA to PLAYER,
         MEDIA_LIBRARY to PLAYER,
@@ -288,7 +298,8 @@ object Routes {
         FEEDBACK to FEEDBACK_ADMIN,
         FEEDBACK_ADMIN to FEEDBACK_ADMIN_SESSION,
         // 字体设置 → 本机字体选择：pane 内返回时回到字体设置而不是收起整个 pane
-        FONT_SETTINGS to DEVICE_FONT_PICKER
+        FONT_SETTINGS to DEVICE_FONT_PICKER,
+        APPEARANCE to DEVICE_FONT_PICKER
     )
 }
 

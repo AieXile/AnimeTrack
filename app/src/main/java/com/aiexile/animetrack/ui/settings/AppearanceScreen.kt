@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import com.aiexile.animetrack.ui.components.SquircleShape
@@ -39,7 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -53,7 +51,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.lazy.rememberLazyListState
 import com.aiexile.animetrack.R
 import com.aiexile.animetrack.data.ChromeStyle
 import com.aiexile.animetrack.data.SettingsRepository
@@ -106,7 +103,8 @@ private val DarkPrimary = Color(0xFFE0E0E0)
 @Composable
 fun AppearanceScreen(
     settingsRepository: SettingsRepository,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenDeviceFontPicker: () -> Unit
 ) {
     BackHandler { onBack() }
 
@@ -136,281 +134,270 @@ fun AppearanceScreen(
     // 低版本设备不支持实时模糊：档位会由 MainActivity 降级为标准，此处给出说明
     val blurSupported = chromeSupportsBlur()
 
-    // 搜索定位：高亮目标区块并滚动到位
     val highlightKey = rememberSettingsHighlight(Routes.APPEARANCE)
-    val listState = rememberLazyListState()
-    val highlightAnchors = mapOf(
-        "mode" to 2, "dark_style" to 2, "color" to 6, "icon_pack" to 8,
-        "advanced_blur" to 4, "liquid_glass" to 4, "liquid_glass_backdrop_blur" to 4
-    )
+    val highlightedSection = when (highlightKey) {
+        "mode", "dark_style", "advanced_blur", "liquid_glass", "liquid_glass_backdrop_blur" -> "theme"
+        "color", "icon_pack" -> "color"
+        "card_cover_fully_rounded", "status_badge_transition", "card_info_left", "card_info_right" -> "cards"
+        "font", "device_font", "language" -> "text"
+        else -> null
+    }
 
-    AppScaffold(
-        title = stringResource(R.string.appearance_title),
-        onBack = onBack
-    ) { chrome ->
-        // 玻璃档内容视口全高，滚动定位需补偿顶栏高度，避免目标项被顶栏遮挡
-        LaunchedEffect(highlightKey) {
-            highlightAnchors[highlightKey]?.let {
-                listState.animateScrollToItem(it, chrome.scrollCompensation)
-            }
-        }
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .then(chrome.layout)
-                .padding(horizontal = 16.dp),
-            // 玻璃档由内容层垫出顶栏与导航栏空间（内容可滚到顶栏下方形成模糊背景）
-            contentPadding = chrome.content,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            item { Spacer(modifier = Modifier.height(4.dp)) }
-
-            item {
-                Text(
-                    text = stringResource(R.string.appearance_mode_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
-                )
-            }
-
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(rememberHighlightModifier("mode", highlightKey))
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ThemeModePreviewCard(
-                            modifier = Modifier.weight(1f),
-                            label = stringResource(R.string.appearance_mode_light),
-                            selected = currentThemeMode == ThemeMode.LIGHT,
-                            onClick = { scope.launch { settingsRepository.setThemeMode(ThemeMode.LIGHT) } }
-                        ) {
-                            LightPreviewContent()
-                        }
-                        ThemeModePreviewCard(
-                            modifier = Modifier.weight(1f),
-                            label = stringResource(R.string.appearance_mode_dark),
-                            selected = currentThemeMode == ThemeMode.DARK,
-                            onClick = { scope.launch { settingsRepository.setThemeMode(ThemeMode.DARK) } }
-                        ) {
-                            DarkPreviewContent()
-                        }
-                        ThemeModePreviewCard(
-                            modifier = Modifier.weight(1f),
-                            label = stringResource(R.string.appearance_mode_auto),
-                            selected = currentThemeMode == ThemeMode.SYSTEM,
-                            onClick = { scope.launch { settingsRepository.setThemeMode(ThemeMode.SYSTEM) } }
-                        ) {
-                            AutoPreviewContent()
-                        }
+    AppScaffold(title = stringResource(R.string.settings_appearance_interface), onBack = onBack) { chrome ->
+        SettingsDeck(
+            chrome,
+            listOf(
+                SettingsSection("theme", R.string.settings_deck_theme, AppIcon.BRIGHTNESS_HIGH),
+                SettingsSection("color", R.string.settings_deck_color, AppIcon.PALETTE),
+                SettingsSection("cards", R.string.settings_deck_cards, AppIcon.COLLECTIONS_BOOKMARK),
+                SettingsSection("text", R.string.settings_deck_text, AppIcon.FONT_DOWNLOAD)
+            ),
+            highlightedSection,
+            highlightKey
+        ) { section, _ ->
+            when (section) {
+                "theme" -> {
+                    item {
+                        Text(
+                            text = stringResource(R.string.appearance_mode_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp)
+                        )
                     }
-                    // 深色风格：仅深色模式、或自动模式且系统当前处于深色时显示。
-                    // 高度必须与内容一起动画（与 ExpandableSettingsGroup 同一套时序）：
-                    // 此前只做 slide + fade，行占位在整个进出场期间保持不变——
-                    // 展开时下方「界面风格」分组瞬间跳下，收起时要等退场动画结束才补位，
-                    // 表现为底下内容慢半拍才回来。改为 expand/shrink 后占位随内容连续变化，
-                    // 内容固定贴合槽位底边，滑入/收回与下方内容同步位移，无空档无跳动
-                    AnimatedVisibility(
-                        visible = showDarkStyleSelector,
-                        enter = expandVertically(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        ) + fadeIn(),
-                        exit = shrinkVertically(
-                            animationSpec = androidx.compose.animation.core.tween(200)
-                        ) + fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
-                    ) {
-                        Column {
-                            Spacer(modifier = Modifier.height(10.dp))
-                            DarkStyleSelectorRow(
-                                current = currentDarkStyle,
-                                onSelect = { style -> scope.launch { settingsRepository.setDarkStyle(style) } },
-                                modifier = rememberHighlightModifier("dark_style", highlightKey)
-                            )
-                        }
-                    }
-                }
-            }
 
-            item { Spacer(modifier = Modifier.height(12.dp)) }
-
-            // 界面风格：整套界面外壳的材质档位（紧跟明暗模式，与「主题」同层级）
-            item {
-                SettingsGroup(
-                    title = stringResource(R.string.appearance_glass_effect_title),
-                    subtitle = stringResource(R.string.appearance_glass_effect_subtitle)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        GlassEffectPreviewCard(
-                            modifier = Modifier.weight(1f),
-                            label = stringResource(R.string.appearance_glass_effect_standard),
-                            selected = chromeStyle == ChromeStyle.STANDARD,
-                            onClick = {
-                                scope.launch { settingsRepository.setChromeStyle(ChromeStyle.STANDARD) }
-                            }
-                        ) {
-                            GlassEffectPreviewContent(
-                                style = ChromeStyle.STANDARD,
-                                previewNavIcons = previewNavIconList
-                            )
-                        }
-                        GlassEffectPreviewCard(
-                            modifier = Modifier
-                                .weight(1f)
-                                .then(rememberHighlightModifier("advanced_blur", highlightKey)),
-                            label = stringResource(R.string.nav_custom_advanced_blur),
-                            selected = chromeStyle == ChromeStyle.HAZE,
-                            onClick = {
-                                scope.launch { settingsRepository.setChromeStyle(ChromeStyle.HAZE) }
-                            }
-                        ) {
-                            GlassEffectPreviewContent(
-                                style = ChromeStyle.HAZE,
-                                previewNavIcons = previewNavIconList
-                            )
-                        }
-                        GlassEffectPreviewCard(
-                            modifier = Modifier
-                                .weight(1f)
-                                .then(rememberHighlightModifier("liquid_glass", highlightKey)),
-                            label = stringResource(R.string.nav_custom_liquid_glass),
-                            selected = chromeStyle == ChromeStyle.LIQUID_GLASS,
-                            onClick = {
-                                scope.launch { settingsRepository.setChromeStyle(ChromeStyle.LIQUID_GLASS) }
-                            }
-                        ) {
-                            GlassEffectPreviewContent(
-                                style = ChromeStyle.LIQUID_GLASS,
-                                previewNavIcons = previewNavIconList
-                            )
-                        }
-                    }
-                    // 「导航栏背景模糊」由两种玻璃档共用，标准档不渲染此背景
-                    AnimatedVisibility(
-                        visible = chromeStyle != ChromeStyle.STANDARD,
-                        enter = expandVertically(
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        ) + fadeIn(animationSpec = androidx.compose.animation.core.tween(300)),
-                        exit = shrinkVertically(
-                            animationSpec = androidx.compose.animation.core.tween(200)
-                        ) + fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
-                    ) {
-                        Row(
+                    item {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .then(rememberHighlightModifier("liquid_glass_backdrop_blur", highlightKey))
-                                .padding(top = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .then(rememberHighlightModifier("mode", highlightKey))
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                ThemeModePreviewCard(
+                                    modifier = Modifier.weight(1f),
+                                    label = stringResource(R.string.appearance_mode_light),
+                                    selected = currentThemeMode == ThemeMode.LIGHT,
+                                    onClick = { scope.launch { settingsRepository.setThemeMode(ThemeMode.LIGHT) } }
+                                ) {
+                                    LightPreviewContent()
+                                }
+                                ThemeModePreviewCard(
+                                    modifier = Modifier.weight(1f),
+                                    label = stringResource(R.string.appearance_mode_dark),
+                                    selected = currentThemeMode == ThemeMode.DARK,
+                                    onClick = { scope.launch { settingsRepository.setThemeMode(ThemeMode.DARK) } }
+                                ) {
+                                    DarkPreviewContent()
+                                }
+                                ThemeModePreviewCard(
+                                    modifier = Modifier.weight(1f),
+                                    label = stringResource(R.string.appearance_mode_auto),
+                                    selected = currentThemeMode == ThemeMode.SYSTEM,
+                                    onClick = { scope.launch { settingsRepository.setThemeMode(ThemeMode.SYSTEM) } }
+                                ) {
+                                    AutoPreviewContent()
+                                }
+                            }
+                            // 深色风格：仅深色模式、或自动模式且系统当前处于深色时显示。
+                            // 高度必须与内容一起动画：
+                            // 此前只做 slide + fade，行占位在整个进出场期间保持不变——
+                            // 展开时下方「界面风格」分组瞬间跳下，收起时要等退场动画结束才补位，
+                            // 表现为底下内容慢半拍才回来。改为 expand/shrink 后占位随内容连续变化，
+                            // 内容固定贴合槽位底边，滑入/收回与下方内容同步位移，无空档无跳动
+                            AnimatedVisibility(
+                                visible = showDarkStyleSelector,
+                                enter = expandVertically(
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioLowBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ) + fadeIn(),
+                                exit = shrinkVertically(
+                                    animationSpec = androidx.compose.animation.core.tween(200)
+                                ) + fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
+                            ) {
+                                Column {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    DarkStyleSelectorRow(
+                                        current = currentDarkStyle,
+                                        onSelect = { style -> scope.launch { settingsRepository.setDarkStyle(style) } },
+                                        modifier = rememberHighlightModifier("dark_style", highlightKey)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        SettingsGroup(
+                            title = stringResource(R.string.appearance_glass_effect_title),
+                            subtitle = stringResource(R.string.appearance_glass_effect_subtitle)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                GlassEffectPreviewCard(
+                                    modifier = Modifier.weight(1f),
+                                    label = stringResource(R.string.appearance_glass_effect_standard),
+                                    selected = chromeStyle == ChromeStyle.STANDARD,
+                                    onClick = {
+                                        scope.launch { settingsRepository.setChromeStyle(ChromeStyle.STANDARD) }
+                                    }
+                                ) {
+                                    GlassEffectPreviewContent(
+                                        style = ChromeStyle.STANDARD,
+                                        previewNavIcons = previewNavIconList
+                                    )
+                                }
+                                GlassEffectPreviewCard(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .then(rememberHighlightModifier("advanced_blur", highlightKey)),
+                                    label = stringResource(R.string.nav_custom_advanced_blur),
+                                    selected = chromeStyle == ChromeStyle.HAZE,
+                                    onClick = {
+                                        scope.launch { settingsRepository.setChromeStyle(ChromeStyle.HAZE) }
+                                    }
+                                ) {
+                                    GlassEffectPreviewContent(
+                                        style = ChromeStyle.HAZE,
+                                        previewNavIcons = previewNavIconList
+                                    )
+                                }
+                                GlassEffectPreviewCard(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .then(rememberHighlightModifier("liquid_glass", highlightKey)),
+                                    label = stringResource(R.string.nav_custom_liquid_glass),
+                                    selected = chromeStyle == ChromeStyle.LIQUID_GLASS,
+                                    onClick = {
+                                        scope.launch { settingsRepository.setChromeStyle(ChromeStyle.LIQUID_GLASS) }
+                                    }
+                                ) {
+                                    GlassEffectPreviewContent(
+                                        style = ChromeStyle.LIQUID_GLASS,
+                                        previewNavIcons = previewNavIconList
+                                    )
+                                }
+                            }
+                            // 「导航栏背景模糊」由两种玻璃档共用，标准档不渲染此背景
+                            AnimatedVisibility(
+                                visible = chromeStyle != ChromeStyle.STANDARD,
+                                enter = expandVertically(
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                ) + fadeIn(animationSpec = androidx.compose.animation.core.tween(300)),
+                                exit = shrinkVertically(
+                                    animationSpec = androidx.compose.animation.core.tween(200)
+                                ) + fadeOut(animationSpec = androidx.compose.animation.core.tween(200))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(rememberHighlightModifier("liquid_glass_backdrop_blur", highlightKey))
+                                        .padding(top = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.nav_custom_liquid_glass_backdrop_blur),
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = stringResource(R.string.nav_custom_liquid_glass_backdrop_blur_desc),
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    AppSwitch(
+                                        checked = capsuleLiquidGlassBackdropBlur,
+                                        onCheckedChange = {
+                                            scope.launch {
+                                                settingsRepository.setCapsuleLiquidGlassBackdropBlurEnabled(it)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            // 低版本设备不支持实时模糊：档位由 MainActivity 降级为标准
+                            if (!blurSupported) {
                                 Text(
-                                    text = stringResource(R.string.nav_custom_liquid_glass_backdrop_blur),
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = stringResource(R.string.nav_custom_liquid_glass_backdrop_blur_desc),
+                                    text = stringResource(R.string.appearance_glass_effect_unsupported),
                                     fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 10.dp)
                                 )
                             }
-                            AppSwitch(
-                                checked = capsuleLiquidGlassBackdropBlur,
-                                onCheckedChange = {
-                                    scope.launch {
-                                        settingsRepository.setCapsuleLiquidGlassBackdropBlurEnabled(it)
-                                    }
+                        }
+                    }
+                }
+                "color" -> {
+                    item {
+                        SettingsGroup(
+                            title = stringResource(R.string.appearance_color_title),
+                            subtitle = stringResource(R.string.appearance_color_subtitle),
+                            modifier = rememberHighlightModifier("color", highlightKey)
+                        ) {
+                            // 预设色块（4 + 4 两行居中，莫奈取色在 Android 12+ 才出现），行数随主题色增减自适应
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                maxItemsInEachRow = 4
+                            ) {
+                                availableThemePresets.forEach { preset ->
+                                    ColorSwatch(
+                                        preset = preset,
+                                        isSelected = preset == currentPreset,
+                                        onClick = { scope.launch { settingsRepository.setThemePreset(preset) } }
+                                    )
                                 }
-                            )
+                            }
                         }
                     }
-                    // 低版本设备不支持实时模糊：档位由 MainActivity 降级为标准
-                    if (!blurSupported) {
-                        Text(
-                            text = stringResource(R.string.appearance_glass_effect_unsupported),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 10.dp)
-                        )
-                    }
-                }
-            }
 
-            item { Spacer(modifier = Modifier.height(12.dp)) }
-
-            item {
-                SettingsGroup(
-                    title = stringResource(R.string.appearance_color_title),
-                    subtitle = stringResource(R.string.appearance_color_subtitle),
-                    modifier = rememberHighlightModifier("color", highlightKey)
-                ) {
-                    // 预设色块（4 + 4 两行居中，莫奈取色在 Android 12+ 才出现），行数随主题色增减自适应
-                    @OptIn(ExperimentalLayoutApi::class)
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        maxItemsInEachRow = 4
-                    ) {
-                        availableThemePresets.forEach { preset ->
-                            ColorSwatch(
-                                preset = preset,
-                                isSelected = preset == currentPreset,
-                                onClick = { scope.launch { settingsRepository.setThemePreset(preset) } }
-                            )
+                    item {
+                        SettingsGroup(
+                            title = stringResource(R.string.appearance_icon_style_title),
+                            subtitle = stringResource(R.string.appearance_icon_style_subtitle),
+                            modifier = rememberHighlightModifier("icon_pack", highlightKey)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                IconPackPreviewCard(
+                                    modifier = Modifier.weight(1f),
+                                    pack = IconPack.MATERIAL_SYMBOLS,
+                                    label = stringResource(R.string.appearance_icon_pack_material),
+                                    selected = currentIconPack == IconPack.MATERIAL_SYMBOLS,
+                                    onClick = { scope.launch { settingsRepository.setIconPack(IconPack.MATERIAL_SYMBOLS) } }
+                                )
+                                IconPackPreviewCard(
+                                    modifier = Modifier.weight(1f),
+                                    pack = IconPack.LUCIDE,
+                                    label = stringResource(R.string.appearance_icon_pack_lucide),
+                                    selected = currentIconPack == IconPack.LUCIDE,
+                                    onClick = { scope.launch { settingsRepository.setIconPack(IconPack.LUCIDE) } }
+                                )
+                            }
                         }
                     }
                 }
+                "cards" -> item { AnimeCardAppearanceSettings(settingsRepository, highlightKey, scope) }
+                "text" -> item { TypographySettings(settingsRepository, onOpenDeviceFontPicker, highlightKey, scope) }
             }
-
-            item { Spacer(modifier = Modifier.height(12.dp)) }
-
-            item {
-                SettingsGroup(
-                    title = stringResource(R.string.appearance_icon_style_title),
-                    subtitle = stringResource(R.string.appearance_icon_style_subtitle),
-                    modifier = rememberHighlightModifier("icon_pack", highlightKey)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        IconPackPreviewCard(
-                            modifier = Modifier.weight(1f),
-                            pack = IconPack.MATERIAL_SYMBOLS,
-                            label = stringResource(R.string.appearance_icon_pack_material),
-                            selected = currentIconPack == IconPack.MATERIAL_SYMBOLS,
-                            onClick = { scope.launch { settingsRepository.setIconPack(IconPack.MATERIAL_SYMBOLS) } }
-                        )
-                        IconPackPreviewCard(
-                            modifier = Modifier.weight(1f),
-                            pack = IconPack.LUCIDE,
-                            label = stringResource(R.string.appearance_icon_pack_lucide),
-                            selected = currentIconPack == IconPack.LUCIDE,
-                            onClick = { scope.launch { settingsRepository.setIconPack(IconPack.LUCIDE) } }
-                        )
-                    }
-                }
-            }
-
-            item { Spacer(modifier = Modifier.height(16.dp)) }
         }
     }
 }

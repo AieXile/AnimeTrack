@@ -96,7 +96,7 @@
     <string name="user_login_enter_password">Please enter password</string>
 
     <!-- LoginScreen -->
-    <string name="login_screen_title">Login</string>
+    <string name="login_screen_title">Accounts &amp; sync</string>
     <string name="login_screen_connected">Connected</string>
     <string name="login_screen_sync_data">Log in to sync data</string>
     <string name="login_screen_logged_in">Logged in</string>
