@@ -8,6 +8,7 @@ import com.aiexile.animetrack.data.AnimeDao
 import com.aiexile.animetrack.data.AnimeDatabase
 import com.aiexile.animetrack.data.log.AppLogManager
 import com.aiexile.animetrack.model.Anime
+import com.aiexile.animetrack.model.AniChResume
 import com.aiexile.animetrack.model.AnimeStatus
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonParser
@@ -246,8 +247,8 @@ object BackupManager {
             return if (cursor.isNull(idx)) null else cursor.getFloat(idx)
         }
         fun getLongNullable(col: String): Long? {
-            val idx = cursor.getColumnIndexOrThrow(col)
-            return if (cursor.isNull(idx)) null else cursor.getLong(idx)
+            val idx = cursor.getColumnIndex(col)
+            return if (idx < 0 || cursor.isNull(idx)) null else cursor.getLong(idx)
         }
         fun getIntNullable(col: String): Int? {
             val idx = cursor.getColumnIndex(col)
@@ -260,6 +261,10 @@ object BackupManager {
         } catch (e: IllegalArgumentException) {
             AnimeStatus.PLANNED
         }
+        val resumeEpisode = cursor.getColumnIndex("aniChResume_episode")
+            .takeIf { it >= 0 }?.let(cursor::getString)
+        val resumePosition = getLongNullable("aniChResume_positionSeconds")
+        val resumeUpdatedAt = getLongNullable("aniChResume_updatedAt")
 
         return Anime(
             id = getInt("id"),
@@ -276,6 +281,12 @@ object BackupManager {
             summary = getString("summary"),
             bangumiId = getIntNullable("bangumiId"),
             tmdbId = getIntNullable("tmdbId"),
+            aniChId = getLongNullable("aniChId"),
+            aniChResume = if (resumeEpisode != null && resumePosition != null && resumeUpdatedAt != null) {
+                AniChResume(resumeEpisode, resumePosition, resumeUpdatedAt)
+            } else {
+                null
+            },
             remoteSyncId = cursor.getColumnIndex("remoteSyncId").takeIf { it >= 0 }?.let(cursor::getString),
             airWeekday = getIntNullable("airWeekday"),
             isFinished = getInt("isFinished") != 0,

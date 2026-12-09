@@ -30,7 +30,7 @@ import com.aiexile.animetrack.model.PendingDeletion
         FavoriteFolder::class,
         FavoriteFolderEntry::class
     ],
-    version = 33,
+    version = 35,
     exportSchema = true
 )
 @TypeConverters(AnimeTypeConverters::class)
@@ -635,6 +635,21 @@ abstract class AnimeDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_33_34 = object : Migration(33, 34) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE anime ADD COLUMN aniChId INTEGER")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_anime_aniChId ON anime(aniChId)")
+            }
+        }
+
+        internal val MIGRATION_34_35 = object : Migration(34, 35) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE anime ADD COLUMN aniChResume_episode TEXT")
+                db.execSQL("ALTER TABLE anime ADD COLUMN aniChResume_positionSeconds INTEGER")
+                db.execSQL("ALTER TABLE anime ADD COLUMN aniChResume_updatedAt INTEGER")
+            }
+        }
+
         /** 迁移链（统一包装为带日志的 [LoggingMigration]） */
         private val MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
@@ -646,7 +661,7 @@ abstract class AnimeDatabase : RoomDatabase() {
             MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22,
             MIGRATION_22_23, MIGRATION_23_24, MIGRATION_24_25, MIGRATION_25_26,
             MIGRATION_26_27, MIGRATION_27_28, MIGRATION_28_29, MIGRATION_29_30, MIGRATION_30_31, MIGRATION_31_32,
-            MIGRATION_32_33
+            MIGRATION_32_33, MIGRATION_33_34, MIGRATION_34_35
         ).map { LoggingMigration(it) }.toTypedArray()
 
         /**

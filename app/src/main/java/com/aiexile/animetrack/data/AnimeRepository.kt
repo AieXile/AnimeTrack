@@ -3,6 +3,8 @@ package com.aiexile.animetrack.data
 import android.util.Log
 import androidx.room.withTransaction
 import com.aiexile.animetrack.BuildConfig
+import com.aiexile.animetrack.data.network.AniChClient
+import com.aiexile.animetrack.data.network.AniChMetadata
 import com.aiexile.animetrack.data.network.BangumiSearchFilter
 import com.aiexile.animetrack.data.network.BangumiSearchRequest
 import com.aiexile.animetrack.data.network.BangumiSubject
@@ -18,6 +20,14 @@ import com.aiexile.animetrack.model.AnimeStatus
 import com.aiexile.animetrack.model.SearchResult
 import com.aiexile.animetrack.model.SearchSource
 import com.aiexile.animetrack.data.sync.SubscriptionMerger
+import com.aiexile.animetrack.data.sync.AniChImportChoice
+import com.aiexile.animetrack.data.sync.AniChImportResult
+import com.aiexile.animetrack.data.sync.AniChBackfillResult
+import com.aiexile.animetrack.data.sync.AniChPreviewChangedException
+import com.aiexile.animetrack.data.sync.needsAniChMetadata
+import com.aiexile.animetrack.data.sync.previewAniChImport
+import com.aiexile.animetrack.data.sync.toLocalAnime
+import com.aiexile.animetrack.data.sync.withAniChMetadata
 import com.aiexile.animetrack.data.sync.SubscriptionSyncService
 import com.aiexile.animetrack.data.sync.SubscriptionTombstoneApplier
 import com.aiexile.animetrack.data.sync.WebDAVAutoSyncManager
@@ -30,6 +40,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -135,6 +146,10 @@ interface AnimeRepository {
      * @return 与入参顺序对应的插入结果 ID 列表（OnConflict IGNORE 时为 -1）
      */
     suspend fun batchInsertAnimes(animes: List<Anime>, syncToBangumi: Boolean = false): List<Long>
+
+    suspend fun importAniChCollection(choices: List<AniChImportChoice>): AniChImportResult
+
+    suspend fun backfillAniChMetadata(): AniChBackfillResult
 
     suspend fun getAnimesWithoutCover(): List<Anime>
 
@@ -391,6 +406,11 @@ class AnimeRepositoryImpl(
             animes.map { anime -> updateAnimePreservingFavorite(anime) }
         }
         // 副作用在事务外执行（与 batchInsertAnimes 一致）
+        notifyBatchUpdates(animes, oldAnimes)
+        return oldAnimes
+    }
+
+    private suspend fun notifyBatchUpdates(animes: List<Anime>, oldAnimes: List<Anime?>) {
         var completedCount = 0
         var seriesMatchChanged = false
         for ((old, anime) in oldAnimes.zip(animes)) {
@@ -411,19 +431,26 @@ class AnimeRepositoryImpl(
         if (seriesMatchChanged) {
             triggerReassignSeriesKeysDebounced()
         }
-        return oldAnimes
     }
 
-    /** 在写入事务中保留当前收藏状态，避免资料刷新用过期的番剧数据覆盖收藏。 */
+    /** 避免从旧的详情快照写回时覆盖收藏及刚导入的续播位置。 */
     private suspend fun updateAnimePreservingFavorite(anime: Anime): Anime? {
         val old = animeDao.getAnimeById(anime.id) ?: return null
-        animeDao.updateAnime(anime.copy(isFavorite = old.isFavorite))
+        val aniChId = anime.aniChId ?: old.aniChId
+        val resume = old.aniChResume?.takeIf {
+            old.aniChId == aniChId && it.isNewerThan(anime.aniChResume)
+        } ?: anime.aniChResume
+        animeDao.updateAnime(anime.copy(isFavorite = old.isFavorite, aniChId = aniChId, aniChResume = resume))
         return old
     }
 
     override suspend fun batchUpdateAnimes(animes: List<Anime>) {
         if (animes.isEmpty()) return
         val oldAnimes = batchUpdateAnimesInternal(animes)
+        syncBatchUpdates(animes, oldAnimes)
+    }
+
+    private fun syncBatchUpdates(animes: List<Anime>, oldAnimes: List<Anime?>) {
         // 仅当用户可见字段变化时才同步到后端（与 updateAnime 逐条行为一致）
         for ((old, anime) in oldAnimes.zip(animes)) {
             if (shouldSyncToServer(old, anime)) {
@@ -540,22 +567,34 @@ class AnimeRepositoryImpl(
 
     override suspend fun batchInsertAnimes(animes: List<Anime>, syncToBangumi: Boolean): List<Long> {
         if (animes.isEmpty()) return emptyList()
+        val animesToInsert = prepareBatchInserts(animes)
+        val database = AnimeDatabase.getDatabase(context)
+        val ids = database.withTransaction {
+            animesToInsert.map { animeDao.insertAnime(it) }
+        }
+        notifyBatchInserts(animesToInsert, ids, syncToBangumi)
+        return ids
+    }
+
+    private fun prepareBatchInserts(animes: List<Anime>): List<Anime> {
         // 与单条 insertAnime 一致：保存可公开访问的远程封面 URL；
         // 并把添加时刻写入 lastProgressAt（批内按序递增毫秒，保持导入顺序），
         // 使主列表「最后修改时间」排序对同步新增的番剧同样生效
         val baseTime = System.currentTimeMillis()
-        val animesToInsert = animes.mapIndexed { index, anime ->
+        return animes.mapIndexed { index, anime ->
             val withRemoteCover = anime.remoteCoverUrl?.let { anime } ?: run {
                 val remoteUrl = computeRemoteCoverUrl(anime.coverUrl) ?: return@run anime
                 anime.copy(remoteCoverUrl = remoteUrl)
             }
             withRemoteCover.copy(lastProgressAt = withRemoteCover.lastProgressAt ?: baseTime + index)
         }
-        // 单事务批量插入，避免 N 次独立事务的开销
-        val database = AnimeDatabase.getDatabase(context)
-        val ids = database.withTransaction {
-            animesToInsert.map { animeDao.insertAnime(it) }
-        }
+    }
+
+    private suspend fun notifyBatchInserts(
+        animesToInsert: List<Anime>,
+        ids: List<Long>,
+        syncToBangumi: Boolean
+    ) {
         WebDAVAutoSyncManager.getInstance().notifyDataChanged()
         // 仅对成功插入的项触发副作用（与单条 insertAnime 的 id > 0 判断一致）
         val successAnimes = mutableListOf<Anime>()
@@ -575,7 +614,112 @@ class AnimeRepositoryImpl(
                 if (syncToBangumi) syncAddedAnimeToBangumi(anime)
             }
         }
-        return ids
+    }
+
+    private val aniChClient by lazy { AniChClient() }
+
+    override suspend fun importAniChCollection(choices: List<AniChImportChoice>): AniChImportResult {
+        val missing = choices.filter { it.entry.status != null && it.target?.needsAniChMetadata() != false }
+            .map { it.entry.id }
+        val metadata = aniChClient.fetchMetadata(missing)
+        // Finish the post-commit notifications even if the settings page is closed while saving.
+        return withContext(NonCancellable) { persistAniChCollection(choices, metadata) }
+    }
+
+    private suspend fun persistAniChCollection(
+        choices: List<AniChImportChoice>,
+        metadata: Map<Long, AniChMetadata>
+    ): AniChImportResult {
+        val inserted = mutableListOf<Anime>()
+        val insertedIds = mutableListOf<Long>()
+        val updated = mutableListOf<Anime>()
+        val previous = mutableListOf<Anime>()
+        val targets = hashSetOf<Int>()
+        val database = AnimeDatabase.getDatabase(context)
+        database.withTransaction {
+            val entries = choices.map { it.entry }
+            if (entries.map { it.id }.toSet().size != entries.size) throw AniChPreviewChangedException()
+            val previews = previewAniChImport(entries, animeDao.getAllAnimesList())
+            val newEntries = mutableListOf<Anime>()
+            val now = System.currentTimeMillis()
+            for ((choice, preview) in choices.zip(previews)) {
+                if (choice.expectedLinkedId != preview.linked?.id ||
+                    choice.expectedCandidateIds != preview.candidates.map { it.id }.toSet()
+                ) throw AniChPreviewChangedException()
+                val entry = choice.entry
+                val chosen = choice.target
+                if (chosen == null) {
+                    if (preview.linked != null || entry.status == null) throw AniChPreviewChangedException()
+                    newEntries += entry.toLocalAnime(metadata[entry.id])
+                    continue
+                }
+                val target = preview.linked?.takeIf { it.id == chosen.id }
+                    ?: preview.candidates.firstOrNull { it.id == chosen.id }
+                    ?: throw AniChPreviewChangedException()
+                if (!targets.add(target.id) || (entry.status != null && target.status != chosen.status)) {
+                    throw AniChPreviewChangedException()
+                }
+                val status = entry.status ?: target.status
+                val statusChanged = target.status != status
+                val resume = entry.resume?.takeIf { it.isNewerThan(target.aniChResume) } ?: target.aniChResume
+                val merged = target.copy(
+                    status = status,
+                    lastProgressAt = if (statusChanged) now else target.lastProgressAt,
+                    aniChId = entry.id,
+                    aniChResume = resume
+                ).withAniChMetadata(metadata[entry.id])
+                if (merged == target) continue
+                animeDao.updateAnime(merged)
+                previous += target
+                updated += merged
+            }
+            inserted += prepareBatchInserts(newEntries)
+            for (anime in inserted) {
+                val id = animeDao.insertAnime(anime)
+                if (id <= 0) throw AniChPreviewChangedException()
+                insertedIds += id
+            }
+        }
+        if (inserted.isNotEmpty()) notifyBatchInserts(inserted, insertedIds, syncToBangumi = false)
+        if (updated.isNotEmpty()) {
+            notifyBatchUpdates(updated, previous)
+            syncBatchUpdates(updated, previous)
+        }
+        val changes = updated.zip(previous)
+        return AniChImportResult(
+            added = inserted.size,
+            updated = changes.count { (new, old) -> new.status != old.status },
+            linked = changes.count { (new, old) -> new.aniChId != old.aniChId },
+            resumed = inserted.count { it.aniChResume != null } +
+                changes.count { (new, old) -> new.aniChResume != old.aniChResume }
+        )
+    }
+
+    override suspend fun backfillAniChMetadata(): AniChBackfillResult {
+        val pending = animeDao.getAllAnimesList().filter { it.aniChId != null && it.needsAniChMetadata() }
+        if (pending.isEmpty()) return AniChBackfillResult(0, 0)
+        val metadata = aniChClient.fetchMetadata(pending.mapNotNull { it.aniChId })
+        val database = AnimeDatabase.getDatabase(context)
+        return withContext(NonCancellable) {
+            val changed = database.withTransaction {
+                pending.mapNotNull { expected ->
+                    val local = animeDao.getAnimeById(expected.id) ?: return@mapNotNull null
+                    if (local.aniChId != expected.aniChId) return@mapNotNull null
+                    val merged = local.withAniChMetadata(metadata[local.aniChId])
+                    if (merged == local) return@mapNotNull null
+                    val updated = merged.copy(
+                        remoteCoverUrl = merged.remoteCoverUrl ?: computeRemoteCoverUrl(merged.coverUrl)
+                    )
+                    animeDao.updateAnime(updated)
+                    local to updated
+                }
+            }
+            if (changed.isNotEmpty()) {
+                notifyBatchUpdates(changed.map { it.second }, changed.map { it.first })
+                syncBatchUpdates(changed.map { it.second }, changed.map { it.first })
+            }
+            AniChBackfillResult(changed.size, pending.count { it.aniChId !in metadata })
+        }
     }
 
     override suspend fun getAnimesWithoutCover(): List<Anime> {

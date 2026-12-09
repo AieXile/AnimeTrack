@@ -252,13 +252,25 @@ class DataManageViewModel(
      */
     fun backfillMissingInfo() {
         AppContainer.applicationScope.launch {
-            val pending = animeRepository.getAnimesWithoutCover()
+            if (AppContainer.importBanner.value?.loading == true) return@launch
+            AppContainer.importBanner.value = ImportBannerState(loading = true, text = "正在补全番剧信息…")
+            val aniCh = animeRepository.backfillAniChMetadata()
+            val pending = animeRepository.getAnimesWithoutCover().filter { it.aniChId == null }
             if (pending.isEmpty()) {
-                AppContainer.importBanner.value = ImportBannerState(loading = false, text = "没有需要补全的番剧")
+                val text = when {
+                    aniCh.failed > 0 -> "已补全 ${aniCh.updated} 部，${aniCh.failed} 部 AniCh 资料读取失败"
+                    aniCh.updated > 0 -> "已补全 ${aniCh.updated} 部 AniCh 番剧信息"
+                    else -> "没有需要补全的番剧"
+                }
+                AppContainer.importBanner.value = ImportBannerState(
+                    loading = false,
+                    text = text,
+                    isError = aniCh.failed > 0
+                )
                 return@launch
             }
             AppContainer.importBanner.value = ImportBannerState(loading = true, text = "正在补全 ${pending.size} 部番剧信息...")
-            animeRepository.syncCoversInBackground(notifySuccess = true)
+            animeRepository.syncCoversInBackground(pending, notifySuccess = true)
         }
     }
 

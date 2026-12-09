@@ -189,6 +189,7 @@ import com.aiexile.animetrack.ui.theme.LocalCardCoverFullyRounded
 import com.aiexile.animetrack.util.coverMemoryCacheKey
 import com.aiexile.animetrack.util.formatAirDateDisplay
 import com.aiexile.animetrack.util.isUnaired
+import com.aiexile.animetrack.ui.player.components.formatDuration
 import com.aiexile.animetrack.util.resolveCoverModel
 import com.gowtham.ratingbar.RatingBar
 import com.gowtham.ratingbar.RatingBarConfig
@@ -1333,7 +1334,7 @@ private fun AnimeDetailContent(
                         // FLY_TO_TITLE 模式不会绘制（角标落在标题行）
                         DetailCoverStatusBadge(
                             status = anime.status,
-                            unaired = isUnaired(anime.airDate),
+                            unaired = isUnaired(anime.airDate, assumeUnairedWithoutDate = anime.aniChId == null),
                             sharedElementKeyPrefix = sharedKeyPrefix,
                             animeId = anime.id,
                             animatedVisibilityScope = animatedVisibilityScope,
@@ -1650,6 +1651,19 @@ private fun AnimeDetailContent(
             }
         }
 
+        anime.aniChResume?.takeUnless { editState.isEditing }?.let { resume ->
+            Text(
+                text = stringResource(
+                    R.string.anich_resume_position,
+                    resume.episode,
+                    formatDuration(resume.positionSeconds * 1000)
+                ),
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         NotesCard(
             notes = anime.notes,
             notesText = notesText,
@@ -1661,7 +1675,7 @@ private fun AnimeDetailContent(
 
         // 未放送时隐藏「状态」组件；到达放送日期后自动显示
         val currentAirDate = if (editState.isEditing) editState.airDate else anime.airDate
-        if (!isUnaired(currentAirDate)) {
+        if (!isUnaired(currentAirDate, assumeUnairedWithoutDate = anime.aniChId == null)) {
             Spacer(modifier = Modifier.height(12.dp))
 
             StatusCard(

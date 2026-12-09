@@ -575,7 +575,7 @@ private fun StackCardLayer(
             if (cardInfoFieldsShowSeasonProgress(cardInfoFields)) {
                 CardStatusBadge(
                     status = anime.status,
-                    unaired = isUnaired(anime.airDate),
+                    unaired = isUnaired(anime.airDate, assumeUnairedWithoutDate = anime.aniChId == null),
                     animeId = anime.id,
                     sharedElementKeyPrefix = "",
                     sharedTransitionScope = sharedTransitionScope.takeIf { enableSharedCover },

@@ -118,8 +118,8 @@ fun parseAirDateToLocalDate(airDate: String?): LocalDate? {
  * - 已到/过放送日期 → false
  * - 解析失败 → true（保守视为未放送）
  */
-fun isUnaired(airDate: String?): Boolean {
-    if (airDate.isNullOrBlank()) return true
+fun isUnaired(airDate: String?, assumeUnairedWithoutDate: Boolean = true): Boolean {
+    if (airDate.isNullOrBlank()) return assumeUnairedWithoutDate
     val date = parseAirDateToLocalDate(airDate) ?: return true
     return date.isAfter(LocalDate.now())
 }

@@ -44,7 +44,8 @@ import kotlinx.coroutines.launch
 fun DataManageScreen(
     settingsRepository: SettingsRepository,
     onBack: () -> Unit,
-    onNavigateWebDAV: () -> Unit = {}
+    onNavigateWebDAV: () -> Unit = {},
+    onNavigateAniChImport: () -> Unit = {}
 ) {
     val viewModel: DataManageViewModel = viewModel(factory = DataManageViewModel.Factory())
     val context = LocalContext.current
@@ -194,6 +195,13 @@ fun DataManageScreen(
                         descriptionAsHint = true
                     )
                     SettingsGroup(title = stringResource(R.string.data_manage_import_export)) {
+                        SettingsActionCard(
+                            title = stringResource(R.string.anich_import_title),
+                            description = stringResource(R.string.anich_import_subtitle),
+                            icon = AppIcon.FILE_OPEN,
+                            onClick = onNavigateAniChImport,
+                            descriptionAsHint = true
+                        )
                         SettingsTileGrid(2) { tile ->
                         SettingsActionCard(
                             title = stringResource(R.string.data_manage_import_markdown),

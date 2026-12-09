@@ -1,6 +1,7 @@
 package com.aiexile.animetrack.model
 
 import androidx.compose.runtime.Immutable
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -17,6 +18,7 @@ enum class AnimeStatus(val displayName: String) {
     indices = [
         Index(value = ["bangumiId"], unique = true),
         Index(value = ["tmdbId"], unique = true),
+        Index(value = ["aniChId"], unique = true),
         Index(value = ["title"]),
         Index(value = ["coverUrl"]),
         Index(value = ["isFinished", "status"]),
@@ -102,7 +104,11 @@ data class Anime(
      * 按标题匹配成功时也会回写，用于详情页一键直达 B 站播放页。
      * 仅本地有效，不参与服务器订阅同步。
      */
-    val bilibiliSeasonId: Int? = null
+    val bilibiliSeasonId: Int? = null,
+    /** 用户确认的 AniCh 条目关联，仅本地和 SQLite 备份使用。 */
+    val aniChId: Long? = null,
+    @Embedded(prefix = "aniChResume_")
+    val aniChResume: AniChResume? = null
 ) {
     val progress: Float
         get() = if (totalEpisodes > 0) watchedEpisodes.toFloat() / totalEpisodes else 0f

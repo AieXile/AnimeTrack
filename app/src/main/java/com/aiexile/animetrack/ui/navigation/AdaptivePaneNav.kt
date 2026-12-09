@@ -66,6 +66,7 @@ import com.aiexile.animetrack.ui.schedule.DailyBroadcastScreen
 import com.aiexile.animetrack.ui.settings.AboutScreen
 import com.aiexile.animetrack.ui.settings.AppearanceScreen
 import com.aiexile.animetrack.ui.settings.BangumiAccountScreen
+import com.aiexile.animetrack.ui.settings.AniChImportScreen
 import com.aiexile.animetrack.ui.settings.BangumiLoginScreen
 import com.aiexile.animetrack.ui.settings.BangumiProxyScreen
 import com.aiexile.animetrack.ui.settings.BilibiliLoginScreen
@@ -532,9 +533,14 @@ internal fun NavGraphBuilder.sharedDestinations(
             DataManageScreen(
                 settingsRepository = settingsRepository,
                 onBack = navigateBack,
-                onNavigateWebDAV = { onNavigate(Routes.WEBDAV_SYNC) }
+                onNavigateWebDAV = { onNavigate(Routes.WEBDAV_SYNC) },
+                onNavigateAniChImport = { onNavigate(Routes.ANICH_IMPORT) }
             )
         }
+    }
+
+    composable(Routes.ANICH_IMPORT) {
+        AniChImportScreen(onBack = navigateBack)
     }
 
     // WebDAV 同步

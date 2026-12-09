@@ -250,7 +250,7 @@ fun AnimeCard(
                     coverUrl = anime.coverUrl,
                     title = anime.title,
                     animeId = anime.id,
-                    airDate = anime.airDate,
+                    unaired = isUnaired(anime.airDate, assumeUnairedWithoutDate = anime.aniChId == null),
                     isPinned = anime.isPinned,
                     isFavorite = anime.isFavorite,
                     sharedTransitionScope = sharedTransitionScope,
@@ -457,7 +457,7 @@ private fun AnimeCoverWithStatus(
     coverUrl: String?,
     title: String,
     animeId: Int,
-    airDate: String? = null,
+    unaired: Boolean,
     isPinned: Boolean = false,
     isFavorite: Boolean = false,
     sharedTransitionScope: SharedTransitionScope? = null,
@@ -553,7 +553,7 @@ private fun AnimeCoverWithStatus(
         // FOLLOW_COVER 作为封面内容随封面飞行；FLY_TO_TITLE 独立飞向标题行
         CardStatusBadge(
             status = status,
-            unaired = isUnaired(airDate),
+            unaired = unaired,
             animeId = animeId,
             sharedElementKeyPrefix = sharedElementKeyPrefix,
             sharedTransitionScope = sharedTransitionScope.takeIf { enableSharedElement },
