@@ -67,9 +67,10 @@ internal fun SettingsDeck(
     highlightedSection: String? = null,
     highlightKey: String? = null,
     highlightedItem: Int? = null,
+    initialSection: String? = null,
     content: LazyListScope.(String, LazyListState) -> Unit
 ) {
-    var selected by rememberSaveable { mutableStateOf(highlightedSection ?: sections.first().id) }
+    var selected by rememberSaveable { mutableStateOf(highlightedSection ?: initialSection ?: sections.first().id) }
     val displayed = sections.firstOrNull { it.id == selected }?.id ?: sections.first().id
     val holder = rememberSaveableStateHolder()
     val focusManager = LocalFocusManager.current

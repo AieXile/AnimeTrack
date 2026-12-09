@@ -9,6 +9,7 @@ import com.aiexile.animetrack.ui.settings.SettingsGroup
 import com.aiexile.animetrack.ui.settings.SettingsSwitchRow
 import com.aiexile.animetrack.ui.icons.AppIcon
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -122,7 +123,10 @@ fun PlayerWebDavConfigScreen(
         onBack = onBack,
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surface) {
-                Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Column(
+                    modifier = Modifier.navigationBarsPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Button(
                         onClick = {
                             resetProbe()

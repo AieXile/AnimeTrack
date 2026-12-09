@@ -72,7 +72,7 @@ fun SettingsGroup(
 
 @Composable
 internal fun SettingsSectionHeading(title: String, subtitle: String? = null, modifier: Modifier = Modifier) {
-    Column(modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,

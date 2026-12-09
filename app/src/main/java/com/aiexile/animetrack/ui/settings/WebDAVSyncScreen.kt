@@ -198,7 +198,8 @@ fun WebDAVSyncScreen(
                                 Column {
                                     SettingsSectionHeading(
                                         stringResource(R.string.webdav_sync_backup_strategy),
-                                        stringResource(R.string.webdav_sync_strategy_affects_restore)
+                                        stringResource(R.string.webdav_sync_strategy_affects_restore),
+                                        modifier = Modifier.padding(bottom = 8.dp)
                                     )
                                     SettingsInlineChoices(
                                         options = backupFormatOptions,
@@ -206,10 +207,12 @@ fun WebDAVSyncScreen(
                                         onSelect = { value -> viewModel.backupStrategy.value = value }
                                     )
 
-                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Spacer(modifier = Modifier.height(12.dp))
 
-                                    // 恢复模式：改为一行当前值 + 选项弹层
-                                    SettingsSectionHeading(stringResource(R.string.webdav_sync_restore_mode))
+                                    SettingsSectionHeading(
+                                        stringResource(R.string.webdav_sync_restore_mode),
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    )
                                     SettingsInlineChoices(
                                         options = restoreModeOptions,
                                         selected = restoreMode,

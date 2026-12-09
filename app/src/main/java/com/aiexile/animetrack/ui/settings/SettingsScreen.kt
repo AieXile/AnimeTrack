@@ -422,10 +422,7 @@ fun SettingsScreen(
                 QuickSettingDestination.FEATURES -> onNavigateFeatures()
                 QuickSettingDestination.DATA -> onNavigateDataManage()
                 QuickSettingDestination.PLAYBACK -> onNavigatePlayback()
-                QuickSettingDestination.FONT -> {
-                    SettingsHighlightBus.request(Routes.APPEARANCE, "font")
-                    onNavigateAppearance()
-                }
+                QuickSettingDestination.FONT -> onNavigateToScreen(Routes.FONT_SETTINGS)
                 QuickSettingDestination.PROXY -> onNavigateBangumiProxy()
                 QuickSettingDestination.WIDGETS -> onNavigateWidgetGuide()
                 QuickSettingDestination.NOTIFICATIONS -> onNavigateUpdateNotification()

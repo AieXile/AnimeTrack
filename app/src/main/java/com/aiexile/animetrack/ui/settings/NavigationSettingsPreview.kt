@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -87,7 +88,7 @@ internal fun NavigationBarSettingsPreview(
                 items = destinations,
                 fabLocation = position,
                 header = {
-                    PreviewHomeHeader(greeting, showSearch, Modifier.padding(end = if (position == FabLocation.TOP_BAR) 36.dp else 0.dp))
+                    PreviewHomeHeader(greeting, showSearch, showAdd = position == FabLocation.TOP_BAR)
                     PreviewHomeActions()
                 }
             ) { PreviewHomeCards(Modifier.fillMaxSize().padding(bottom = 4.dp)) }
@@ -126,7 +127,7 @@ internal fun NavigationBarSettingsPreview(
                     }
                 }
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                    PreviewHomeHeader(greeting, showSearch)
+                    PreviewHomeHeader(greeting, showSearch, showAdd = true)
                     PreviewHomeCards(Modifier.fillMaxWidth().height(101.dp))
                 }
             }
@@ -142,7 +143,8 @@ internal fun TopBarSettingsPreview(
     adaptiveTint: Boolean,
     style: ChromeStyle,
     greeting: String,
-    showSearch: Boolean
+    showSearch: Boolean,
+    showAdd: Boolean
 ) {
     var simulateScroll by rememberSaveable { mutableStateOf(false) }
     val hidden = simulateScroll && hideOnScroll
@@ -172,6 +174,7 @@ internal fun TopBarSettingsPreview(
                 PreviewHomeHeader(
                     greeting = greeting,
                     showSearch = showSearch,
+                    showAdd = showAdd,
                     modifier = Modifier.clip(shape).background(bar).then(
                         if (effectiveStyle == ChromeStyle.LIQUID_GLASS && rounded) {
                             Modifier.border(1.dp, colors.surface.copy(alpha = 0.72f), shape)
@@ -205,7 +208,12 @@ internal fun GreetingSettingsPreview(greeting: String, style: GreetingEffectStyl
 }
 
 @Composable
-private fun PreviewHomeHeader(greeting: String, showSearch: Boolean, modifier: Modifier = Modifier) {
+private fun PreviewHomeHeader(
+    greeting: String,
+    showSearch: Boolean,
+    showAdd: Boolean,
+    modifier: Modifier = Modifier
+) {
     val colors = MaterialTheme.colorScheme
     Row(
         modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -219,8 +227,29 @@ private fun PreviewHomeHeader(greeting: String, showSearch: Boolean, modifier: M
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        if (showSearch) {
-            Icon(rememberAppIconPainter(AppIcon.SEARCH), null, Modifier.size(18.dp), tint = colors.onSurface)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (showSearch) {
+                Icon(
+                    rememberAppIconPainter(AppIcon.SEARCH),
+                    stringResource(R.string.common_search),
+                    Modifier.size(18.dp),
+                    tint = colors.onSurface
+                )
+            }
+            if (showSearch && showAdd) {
+                Box(Modifier.width(1.dp).height(14.dp).background(colors.outlineVariant))
+            }
+            if (showAdd) {
+                Icon(
+                    rememberAppIconPainter(AppIcon.ADD),
+                    stringResource(R.string.home_add_anime),
+                    Modifier.size(20.dp),
+                    tint = colors.onSurface
+                )
+            }
         }
     }
 }

@@ -45,7 +45,11 @@ import androidx.compose.ui.test.longClick
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aiexile.animetrack.R
+import com.aiexile.animetrack.data.ChromeStyle
 import com.aiexile.animetrack.data.DeveloperNoteReactions
+import com.aiexile.animetrack.data.FabLocation
+import com.aiexile.animetrack.data.NavigationLabelMode
+import com.aiexile.animetrack.data.NavigationStyle
 import com.aiexile.animetrack.ui.components.settings.SettingsOption
 import com.aiexile.animetrack.ui.navigation.Routes
 import com.aiexile.animetrack.ui.navigation.buildMainPages
@@ -54,6 +58,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -246,6 +251,82 @@ class SettingsOrganizationTest {
         } finally {
             runBlocking { repository.setSettingsBentoLayout(previousLayout) }
         }
+    }
+
+    @Test
+    fun classicFontEntryOpensTypographyWithoutRequestingSearchHighlight() {
+        var route by mutableStateOf<String?>(null)
+        compose.setContent {
+            MaterialTheme {
+                if (route == Routes.FONT_SETTINGS) {
+                    AppearanceScreen(
+                        AppContainer.getSettingsRepository(),
+                        onBack = { route = null },
+                        onOpenDeviceFontPicker = {},
+                        startOnTypography = true
+                    )
+                } else {
+                    SettingsScreen(
+                        showBottomBar = false,
+                        onNavigateAbout = {},
+                        onOpenAnnouncements = {},
+                        onNavigateToScreen = { route = it }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText(text(R.string.settings_font)).assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(Routes.FONT_SETTINGS, route)
+            assertNull(SettingsHighlightBus.consume(Routes.APPEARANCE))
+        }
+        compose.onNodeWithText(text(R.string.settings_type_sample)).assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.appearance_mode_title)).assertDoesNotExist()
+    }
+
+    @Test
+    fun webDavChoiceGroupsLeaveSpaceAfterTheirHeadings() {
+        compose.setContent {
+            MaterialTheme {
+                WebDAVSyncScreen(AppContainer.getSettingsRepository(), onBack = {})
+            }
+        }
+
+        val minimumGap = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density * 7
+        fun assertGap(heading: Int, choice: Int) {
+            val label = compose.onNodeWithText(text(heading)).fetchSemanticsNode().boundsInRoot
+            val button = compose.onNodeWithText(text(choice)).fetchSemanticsNode().boundsInRoot
+            assertTrue(button.top - label.bottom >= minimumGap)
+        }
+        assertGap(R.string.webdav_sync_strategy_affects_restore, R.string.webdav_sync_format_json)
+        assertGap(R.string.webdav_sync_restore_mode, R.string.webdav_sync_restore_overwrite)
+    }
+
+    @Test
+    fun compactNavigationPreviewPlacesAddBesideSearchWhenSetToTopBar() {
+        var location by mutableStateOf(FabLocation.TOP_BAR)
+        compose.setContent {
+            MaterialTheme {
+                NavigationBarSettingsPreview(
+                    compact = true,
+                    style = NavigationStyle.CAPSULE,
+                    labels = NavigationLabelMode.ICON_ONLY,
+                    fab = location,
+                    showFavorites = true,
+                    showTimeline = false,
+                    showSchedule = true,
+                    chromeStyle = ChromeStyle.STANDARD,
+                    greeting = "Hello",
+                    showSearch = true
+                )
+            }
+        }
+        val search = compose.onNodeWithContentDescription(text(R.string.common_search)).fetchSemanticsNode().boundsInRoot
+        val add = compose.onNodeWithContentDescription(text(R.string.home_add_anime))
+        val topAdd = add.fetchSemanticsNode().boundsInRoot
+        assertTrue(topAdd.left > search.right && abs(topAdd.center.y - search.center.y) < 2)
+        compose.runOnIdle { location = FabLocation.BOTTOM_RIGHT }
+        assertTrue(add.fetchSemanticsNode().boundsInRoot.top > search.bottom)
     }
 
     @Test

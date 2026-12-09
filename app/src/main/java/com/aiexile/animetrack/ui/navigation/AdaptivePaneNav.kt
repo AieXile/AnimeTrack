@@ -511,13 +511,12 @@ internal fun NavGraphBuilder.sharedDestinations(
 
     // 字体设置
     composable(Routes.FONT_SETTINGS) {
-        LaunchedEffect(Unit) {
-            SettingsHighlightBus.request(Routes.APPEARANCE, "font")
-            hostController.navigate(Routes.APPEARANCE) {
-                popUpTo(Routes.FONT_SETTINGS) { inclusive = true }
-                launchSingleTop = true
-            }
-        }
+        AppearanceScreen(
+            settingsRepository = settingsRepository,
+            onBack = navigateBack,
+            onOpenDeviceFontPicker = { onNavigate(Routes.DEVICE_FONT_PICKER) },
+            startOnTypography = true
+        )
     }
 
     composable(Routes.DEVICE_FONT_PICKER) {

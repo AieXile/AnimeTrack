@@ -105,7 +105,8 @@ private val DarkPrimary = Color(0xFFE0E0E0)
 fun AppearanceScreen(
     settingsRepository: SettingsRepository,
     onBack: () -> Unit,
-    onOpenDeviceFontPicker: () -> Unit
+    onOpenDeviceFontPicker: () -> Unit,
+    startOnTypography: Boolean = false
 ) {
     BackHandler { onBack() }
 
@@ -135,7 +136,7 @@ fun AppearanceScreen(
     // 低版本设备不支持实时模糊：档位会由 MainActivity 降级为标准，此处给出说明
     val blurSupported = chromeSupportsBlur()
 
-    val highlightKey = rememberSettingsHighlight(Routes.APPEARANCE)
+    val highlightKey = rememberSettingsHighlight(if (startOnTypography) Routes.FONT_SETTINGS else Routes.APPEARANCE)
     val highlightedSection = when (highlightKey) {
         "mode", "dark_style", "advanced_blur", "liquid_glass", "liquid_glass_backdrop_blur" -> "theme"
         "color", "icon_pack" -> "color"
@@ -153,8 +154,9 @@ fun AppearanceScreen(
                 SettingsSection("cards", R.string.settings_deck_cards, AppIcon.COLLECTIONS_BOOKMARK),
                 SettingsSection("text", R.string.settings_deck_text, AppIcon.FONT_DOWNLOAD)
             ),
-            highlightedSection,
-            highlightKey
+            highlightedSection = highlightedSection,
+            highlightKey = highlightKey,
+            initialSection = if (startOnTypography) "text" else null
         ) { section, _ ->
             when (section) {
                 "theme" -> {

@@ -134,7 +134,8 @@ fun NavigationCustomizeScreen(
                         adaptiveTint = topBarAdaptiveTint,
                         style = chromeStyle,
                         greeting = customGreeting,
-                        showSearch = showSearchButton
+                        showSearch = showSearchButton,
+                        showAdd = !showCompactOnlySettings || fabLocation.resolveFor(navigationStyle) == FabLocation.TOP_BAR
                     )
                     "welcome" -> GreetingSettingsPreview(customGreeting, greetingEffectStyle)
                 }
@@ -171,7 +172,7 @@ fun NavigationCustomizeScreen(
                 "entries" -> item {
                     SettingsGroup(title = stringResource(R.string.nav_custom_entries_title)) {
                         GroupSubheading(text = stringResource(R.string.nav_custom_content_title))
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Column(modifier = rememberHighlightModifier("content", highlightKey)) {
                             SettingsTileGrid(3) { tile ->
                                 SettingsCheckTile(

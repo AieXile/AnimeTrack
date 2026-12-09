@@ -541,9 +541,7 @@ internal fun MiniPhonePreview(
             }
         }
 
-        if (fabLocation == FabLocation.TOP_BAR) {
-            previewFab(Modifier.align(Alignment.TopEnd).padding(top = 25.dp, end = 8.dp))
-        } else if (fabLocation == FabLocation.BOTTOM_RIGHT) {
+        if (fabLocation == FabLocation.BOTTOM_RIGHT) {
             previewFab(Modifier.align(Alignment.BottomEnd).padding(bottom = navFadeHeight + 4.dp, end = 8.dp))
         }
 
