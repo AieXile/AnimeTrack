@@ -418,7 +418,7 @@ val settingsSearchIndex: List<SearchableSetting> = listOf(
 
     SearchableSetting(
         route = Routes.DEVELOPER_NOTES, key = null,
-        titleRes = R.string.developer_notes_title, descRes = R.string.developer_notes_subtitle,
+        titleRes = R.string.developer_notes_title,
         keywords = listOf("开发者", "開發者", "开发笔记", "短文", "developer notes")
     ),
     // ---- 关于 ----

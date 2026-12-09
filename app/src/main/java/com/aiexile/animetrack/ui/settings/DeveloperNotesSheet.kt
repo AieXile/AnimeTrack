@@ -1,7 +1,5 @@
 package com.aiexile.animetrack.ui.settings
 
-import android.widget.Toast
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +14,7 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,48 +25,39 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aiexile.animetrack.R
-import com.aiexile.animetrack.data.DeveloperNoteReactions
 import com.aiexile.animetrack.ui.icons.AppIcon
-import java.io.IOException
 import kotlinx.coroutines.launch
 
-private data class DeveloperNote(
-    val id: String,
-    @StringRes val title: Int,
-    @StringRes val summary: Int,
-    @StringRes val body: Int
-)
-
-// Short reads adapted from the project's published v1.0.0 changelog in update/.
-private val developerNotes = listOf(
-    DeveloperNote(
-        "playback-1-0",
-        R.string.developer_note_playback_title,
-        R.string.developer_note_playback_summary,
-        R.string.developer_note_playback_body
-    ),
-    DeveloperNote(
-        "collections-1-0",
-        R.string.developer_note_collections_title,
-        R.string.developer_note_collections_summary,
-        R.string.developer_note_collections_body
-    )
-)
+@Composable
+internal fun DeveloperNotesSheet(onDismiss: () -> Unit, viewModel: DeveloperNotesViewModel = viewModel()) {
+    var requestedInitialPage by rememberSaveable { mutableStateOf(false) }
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(viewModel) {
+        if (!requestedInitialPage || (!state.hasLoaded && !state.loadFailed)) {
+            viewModel.refresh()
+            requestedInitialPage = true
+        }
+    }
+    DeveloperNotesSheetContent(state, onDismiss, viewModel::refresh, viewModel::setLiked)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DeveloperNotesSheet(reactions: DeveloperNoteReactions, onDismiss: () -> Unit) {
+internal fun DeveloperNotesSheetContent(
+    state: DeveloperNotesState,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onSetLiked: (String, Boolean) -> Unit
+) {
     var noteId by rememberSaveable { mutableStateOf<String?>(null) }
-    val note = developerNotes.firstOrNull { it.id == noteId }
-    val likedIds by reactions.likedNoteIds.collectAsStateWithLifecycle(initialValue = null)
+    val note = state.notes.firstOrNull { it.id == noteId }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberScrollState()
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(noteId) { scrollState.scrollTo(0) }
     val close = {
@@ -82,7 +72,7 @@ internal fun DeveloperNotesSheet(reactions: DeveloperNoteReactions, onDismiss: (
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (note != null) {
+            if (noteId != null) {
                 IconButton(onClick = { noteId = null }) {
                     AppIcon(AppIcon.ARROW_BACK, stringResource(R.string.common_back))
                 }
@@ -101,42 +91,64 @@ internal fun DeveloperNotesSheet(reactions: DeveloperNoteReactions, onDismiss: (
                 .verticalScroll(scrollState).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (note == null) {
-                Text(stringResource(R.string.developer_notes_subtitle), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                developerNotes.forEach { item ->
+            if (noteId == null) {
+                state.notes.forEach { item ->
                     SettingsActionCard(
-                        title = stringResource(item.title),
-                        description = stringResource(item.summary),
-                        icon = AppIcon.COLLECTIONS_BOOKMARK,
+                        title = item.title,
+                        description = item.summary.ifBlank { null },
                         onClick = { noteId = item.id }
                     )
                 }
-            } else {
+                when {
+                    state.loadFailed -> DeveloperNotesLoadError(onRetry)
+                    state.loading || !state.hasLoaded -> Text(stringResource(R.string.common_loading))
+                    state.notes.isEmpty() -> Text(stringResource(R.string.developer_notes_empty))
+                }
+            } else if (note != null) {
                 SettingsSectionHeading(
-                    title = stringResource(note.title),
-                    subtitle = stringResource(R.string.developer_note_source_1_0)
+                    title = note.title,
+                    subtitle = note.summary.ifBlank { null }
                 )
-                Text(stringResource(note.body), style = MaterialTheme.typography.bodyLarge)
-                val liked = likedIds?.contains(note.id) == true
-                IconToggleButton(
-                    checked = liked,
-                    enabled = likedIds != null,
-                    onCheckedChange = { value ->
-                        scope.launch {
-                            try {
-                                reactions.setLiked(note.id, value)
-                            } catch (_: IOException) {
-                                Toast.makeText(context, R.string.common_error, Toast.LENGTH_SHORT).show()
-                            }
-                        }
+                Text(note.body, style = MaterialTheme.typography.bodyLarge)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconToggleButton(
+                        checked = note.liked,
+                        enabled = !state.loading && !state.updatingLike,
+                        onCheckedChange = { onSetLiked(note.id, it) }
+                    ) {
+                        AppIcon(
+                            if (note.liked) AppIcon.FAVORITE_FILLED else AppIcon.FAVORITE,
+                            stringResource(if (note.liked) R.string.developer_note_unlike else R.string.developer_note_like)
+                        )
                     }
-                ) {
-                    AppIcon(
-                        if (liked) AppIcon.FAVORITE_FILLED else AppIcon.FAVORITE,
-                        stringResource(if (liked) R.string.developer_note_unlike else R.string.developer_note_like)
+                    Text(
+                        stringResource(R.string.developer_note_likes, note.likeCount),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                if (state.likeFailedId == note.id) {
+                    Text(stringResource(R.string.developer_note_like_failed), color = MaterialTheme.colorScheme.error)
+                }
+            } else {
+                when {
+                    state.loadFailed -> DeveloperNotesLoadError(onRetry)
+                    state.loading || !state.hasLoaded -> Text(stringResource(R.string.common_loading))
+                    else -> Text(stringResource(R.string.developer_note_unavailable))
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DeveloperNotesLoadError(onRetry: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.developer_notes_load_failed),
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.error
+        )
+        TextButton(onClick = onRetry) { Text(stringResource(R.string.common_retry)) }
     }
 }

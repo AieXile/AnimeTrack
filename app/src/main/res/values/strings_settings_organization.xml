@@ -10,15 +10,11 @@
     <string name="settings_tmdb_status_hint">管理用于查询 TMDB 资料的密钥</string>
     <string name="settings_tmdb_input_label">API 密钥</string>
     <string name="developer_notes_title">碎碎念</string>
-    <string name="developer_notes_subtitle">来自 AnimeTrack 团队的短文</string>
     <string name="developer_note_unavailable">这篇短文暂不可用。</string>
-    <string name="developer_note_source_1_0">整理自 AnimeTrack 1.0.0 更新日志</string>
-    <string name="developer_note_playback_title">从媒体库接着看</string>
-    <string name="developer_note_playback_summary">把本地、网页和 WebDAV 的剧集放进同一个媒体库。</string>
-    <string name="developer_note_playback_body">1.0.0 的媒体库把本地文件、网页剧集和 WebDAV 目录放在一起。你可以按来源筛选，也可以从「继续观看」打开最近播放的剧集。\n\n如果你在「播放与媒体」中开启了详情页播放入口，关联好的剧集可以直接选集或续播。打开「看完后更新追番进度」后，应用会按实际观看时长记录匹配到的正片，并在连续的集数都看完后才推进追番进度。</string>
-    <string name="developer_note_collections_title">给收藏分个组</string>
-    <string name="developer_note_collections_summary">一部作品可以收进多个自定义收藏夹。</string>
-    <string name="developer_note_collections_body">在 1.0.0 的收藏页，你可以新建收藏夹，换上自己的封面，再拖动整理收藏夹或里面的作品。同一部番可以同时出现在多个收藏夹里。\n\n移出或删除收藏夹后，作品仍保留在「全部收藏」。换设备时，WebDAV 的 JSON 与完整 ZIP 备份都可以恢复收藏夹、作品和自定义封面。</string>
+    <string name="developer_notes_empty">还没有碎碎念</string>
+    <string name="developer_notes_load_failed">加载碎碎念失败</string>
+    <string name="developer_note_likes">%1$d 个赞</string>
+    <string name="developer_note_like_failed">点赞更新失败，请重试。</string>
     <string name="settings_player_speed">播放速度</string>
     <string name="settings_player_picture">画面与解码</string>
     <string name="settings_player_continuity">续播与进度</string>
@@ -74,5 +70,6 @@
     <string name="settings_short_schedule">日程预览</string>
     <string name="settings_short_broadcast">每日放送</string>
     <string name="settings_preview_board">追番看板</string>
-    <string name="settings_preview_feedback_reply">反馈有新回复</string>
+    <string name="settings_preview_mark_read">模拟已读</string>
+    <string name="settings_preview_restore_unread">恢复未读</string>
 </resources>

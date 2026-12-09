@@ -109,7 +109,6 @@ import com.aiexile.animetrack.data.FabLocation
 import com.aiexile.animetrack.data.NavigationLabelMode
 import com.aiexile.animetrack.data.NavigationStyle
 import com.aiexile.animetrack.data.SettingsRepository
-import com.aiexile.animetrack.data.LocalDeveloperNoteReactions
 import com.aiexile.animetrack.model.ThemeMode
 import com.aiexile.animetrack.ui.components.GlassEffectPreviewContent
 import com.aiexile.animetrack.ui.components.bouncyClickable
@@ -814,8 +813,7 @@ fun SettingsScreen(
             }
         }
         if (showDeveloperNotes) {
-            val reactions = remember(context) { LocalDeveloperNoteReactions(context) }
-            DeveloperNotesSheet(reactions, onDismiss = { showDeveloperNotes = false })
+            DeveloperNotesSheet(onDismiss = { showDeveloperNotes = false })
         }
         if (showClassicTmdbDialog) {
             TmdbApiKeyDialog(

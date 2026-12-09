@@ -22,13 +22,17 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.aiexile.animetrack.R
 import com.aiexile.animetrack.data.RatingStandard
 import com.aiexile.animetrack.data.SettingsRepository
 import com.aiexile.animetrack.ui.components.chrome.AppScaffold
 import com.aiexile.animetrack.ui.components.settings.SettingsOption
+import com.aiexile.animetrack.ui.home.HomeReminderPill
 import com.aiexile.animetrack.ui.navigation.Routes
 import kotlinx.coroutines.launch
 
@@ -194,9 +198,16 @@ fun FeaturesScreen(
 }
 
 @Composable
-private fun HomeSettingsPreview(search: Boolean, calendar: Boolean, broadcasts: Boolean, updates: Boolean, replies: Boolean) {
+internal fun HomeSettingsPreview(search: Boolean, calendar: Boolean, broadcasts: Boolean, updates: Boolean, replies: Boolean) {
     val colors = MaterialTheme.colorScheme
-    SettingsPreviewWindow {
+    var feedbackRead by rememberSaveable(updates, replies) { mutableStateOf(false) }
+    val feedbackActionLabel = if (updates && replies) {
+        stringResource(if (feedbackRead) R.string.settings_preview_restore_unread else R.string.settings_preview_mark_read)
+    } else null
+    SettingsPreviewWindow(
+        actionLabel = feedbackActionLabel,
+        onAction = { feedbackRead = !feedbackRead }
+    ) {
         Column(
             Modifier.fillMaxWidth().clip(SquircleShape(14.dp)).background(colors.surfaceContainerLow).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -208,21 +219,13 @@ private fun HomeSettingsPreview(search: Boolean, calendar: Boolean, broadcasts: 
                 Text(stringResource(R.string.nav_home), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 if (search) Icon(rememberAppIconPainter(AppIcon.SEARCH),
                     stringResource(R.string.features_search_button), Modifier.size(16.dp))
-
             }
-            if (updates) Text(
-                stringResource(R.string.home_today_updates_format, 2),
-                Modifier.fillMaxWidth().clip(SquircleShape(8.dp))
-                    .background(colors.primary).padding(horizontal = 8.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onPrimary
-            )
-            if (replies) Text(
-                stringResource(R.string.settings_preview_feedback_reply),
-                Modifier.fillMaxWidth().clip(SquircleShape(8.dp))
-                    .background(colors.surface).padding(horizontal = 8.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.labelMedium
-            )
+            PreviewHomeActions {
+                HomeReminderPill(
+                    showUnreadFeedback = replies && !feedbackRead,
+                    todayUpdateCount = 2.takeIf { updates }
+                )
+            }
             if (calendar || broadcasts) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

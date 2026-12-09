@@ -974,40 +974,14 @@ private fun SyncBannerArea(
         }
     }
 
-    // Banner 优先级：自动同步 > 反馈新回复 > 今日更新
-    // 有未读反馈时只显示反馈胶囊；进入反馈界面（标记已读）回来后才显示今日更新
-    if (!isAutoSyncVisible && showFeedbackPill) {
-        Surface(
-            color = Color.Transparent,
-            shape = SquircleShape(50),
-            modifier = modifier
-                .clip(SquircleShape(50))
-                .clickable { onFeedbackClick() }
-        ) {
-            Text(
-                text = stringResource(R.string.feedback_unread_pill),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-        }
-    } else if (!isAutoSyncVisible && showTodayBanner) {
-        Surface(
-            color = Color.Transparent,
-            shape = SquircleShape(50),
-            modifier = modifier
-                .clip(SquircleShape(50))
-                .clickable { onBannerClick() }
-        ) {
-            Text(
-                text = stringResource(R.string.home_today_updates_format, todayUpdateCount),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-        }
+    if (!isAutoSyncVisible) {
+        HomeReminderPill(
+            showUnreadFeedback = showFeedbackPill,
+            todayUpdateCount = todayUpdateCount.takeIf { showTodayBanner },
+            modifier = modifier,
+            onFeedbackClick = onFeedbackClick,
+            onTodayUpdatesClick = onBannerClick
+        )
     }
 }
 

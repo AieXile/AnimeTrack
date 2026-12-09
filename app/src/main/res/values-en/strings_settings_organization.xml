@@ -10,15 +10,11 @@
     <string name="settings_tmdb_status_hint">Manage the key used to look up titles on TMDB</string>
     <string name="settings_tmdb_input_label">API key</string>
     <string name="developer_notes_title">Developer notes</string>
-    <string name="developer_notes_subtitle">Short reads from the AnimeTrack team</string>
     <string name="developer_note_unavailable">This note is unavailable.</string>
-    <string name="developer_note_source_1_0">Adapted from the AnimeTrack 1.0.0 release notes</string>
-    <string name="developer_note_playback_title">Picking up where you left off</string>
-    <string name="developer_note_playback_summary">Local, web, and WebDAV episodes in one library.</string>
-    <string name="developer_note_playback_body">The 1.0.0 media library brings together local files, web episodes, and WebDAV folders. Filter by source, or use Continue watching to reopen a recent episode.\n\nWith the detail page playback button enabled in Playback &amp; media, you can pick or resume a linked episode. If you enable progress updates on completion, the app counts actual watch time for matched episodes and advances your watch progress as you finish consecutive episodes.</string>
-    <string name="developer_note_collections_title">Making collections your own</string>
-    <string name="developer_note_collections_summary">Keep a title in multiple custom collections.</string>
-    <string name="developer_note_collections_body">In 1.0.0, you can create a collection, give it a cover, and drag to reorder your collections or the titles within them. A series can belong to several collections.\n\nIf you remove a title from a collection or delete the collection, the title stays in All favorites. When moving devices, both JSON and full ZIP WebDAV backups can restore collections, titles, and custom covers.</string>
+    <string name="developer_notes_empty">No developer notes yet.</string>
+    <string name="developer_notes_load_failed">Couldn\'t load developer notes.</string>
+    <string name="developer_note_likes">Likes: %1$d</string>
+    <string name="developer_note_like_failed">Couldn\'t update your like. Try again.</string>
     <string name="settings_player_speed">Playback speed</string>
     <string name="settings_player_picture">Picture &amp; decoding</string>
     <string name="settings_player_continuity">Resume &amp; progress</string>
@@ -74,5 +70,6 @@
     <string name="settings_short_schedule">Schedule</string>
     <string name="settings_short_broadcast">Broadcast</string>
     <string name="settings_preview_board">Tracking board</string>
-    <string name="settings_preview_feedback_reply">New feedback reply</string>
+    <string name="settings_preview_mark_read">Simulate reading</string>
+    <string name="settings_preview_restore_unread">Restore unread</string>
 </resources>

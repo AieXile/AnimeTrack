@@ -93,7 +93,7 @@ internal fun SettingsSectionHeading(title: String, subtitle: String? = null, mod
 @Composable
 internal fun SettingsActionCard(
     title: String,
-    icon: AppIcon,
+    icon: AppIcon? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     description: String? = null,
@@ -122,7 +122,7 @@ internal fun SettingsActionCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                SettingsActionIcon(icon)
+                if (icon != null) SettingsActionIcon(icon)
                 SettingsCardLabel(title, supportingText, Modifier.weight(1f))
                 Icon(rememberAppIconPainter(AppIcon.KEYBOARD_ARROW_RIGHT), null, tint = colors.onSurfaceVariant)
             }

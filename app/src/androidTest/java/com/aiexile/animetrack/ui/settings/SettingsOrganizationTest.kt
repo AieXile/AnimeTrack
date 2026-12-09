@@ -46,15 +46,14 @@ import androidx.test.espresso.Espresso.pressBack
 import androidx.test.platform.app.InstrumentationRegistry
 import com.aiexile.animetrack.R
 import com.aiexile.animetrack.data.ChromeStyle
-import com.aiexile.animetrack.data.DeveloperNoteReactions
 import com.aiexile.animetrack.data.FabLocation
 import com.aiexile.animetrack.data.NavigationLabelMode
 import com.aiexile.animetrack.data.NavigationStyle
+import com.aiexile.animetrack.data.network.DeveloperNote
 import com.aiexile.animetrack.ui.components.settings.SettingsOption
 import com.aiexile.animetrack.ui.navigation.Routes
 import com.aiexile.animetrack.ui.navigation.buildMainPages
 import com.aiexile.animetrack.ui.navigation.rememberMainPager
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -89,39 +88,80 @@ class SettingsOrganizationTest {
         assertTrue(notesNode.fetchSemanticsNode().boundsInRoot.center.x < aboutNode.fetchSemanticsNode().boundsInRoot.center.x)
 
         notesNode.performClick()
-        compose.onNodeWithText(text(R.string.developer_notes_subtitle)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(text(R.string.common_close)).assertIsDisplayed()
         compose.onNodeWithContentDescription(text(R.string.common_close)).performClick()
-        compose.onNodeWithText(text(R.string.developer_notes_subtitle)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(text(R.string.common_close)).assertDoesNotExist()
         aboutNode.performClick()
         compose.runOnIdle { assertEquals(Routes.ABOUT, openedRoute) }
     }
 
     @Test
     fun developerNoteCanBeLikedAndReturnsToListBeforeClosing() {
-        val reactions = object : DeveloperNoteReactions {
-            override val likedNoteIds = MutableStateFlow(emptySet<String>())
-
-            override suspend fun setLiked(noteId: String, liked: Boolean) {
-                likedNoteIds.value = if (liked) likedNoteIds.value + noteId else likedNoteIds.value - noteId
-            }
-        }
+        val note = DeveloperNote("test-note", "Test note", "Summary", "Note body", false, 0)
+        var notesState by mutableStateOf(DeveloperNotesState(notes = listOf(note), hasLoaded = true))
         compose.setContent {
             var open by remember { mutableStateOf(true) }
             MaterialTheme {
-                if (open) DeveloperNotesSheet(reactions, onDismiss = { open = false })
+                if (open) {
+                    DeveloperNotesSheetContent(
+                        state = notesState,
+                        onDismiss = { open = false },
+                        onRetry = {},
+                        onSetLiked = { id, liked ->
+                            assertEquals(note.id, id)
+                            notesState = notesState.copy(notes = listOf(note.copy(liked = liked, likeCount = 1)))
+                        }
+                    )
+                }
             }
         }
 
-        compose.onNodeWithText(text(R.string.developer_note_playback_title)).performClick()
-        compose.onNodeWithText(text(R.string.developer_note_source_1_0)).assertIsDisplayed()
-        compose.onNodeWithText(text(R.string.developer_note_playback_body)).assertExists()
+        compose.onNodeWithText(note.title).performClick()
+        compose.onNodeWithText(note.body).assertIsDisplayed()
         compose.onNodeWithContentDescription(text(R.string.developer_note_like)).performClick()
         compose.onNodeWithContentDescription(text(R.string.developer_note_unlike)).assertExists()
-        compose.runOnIdle { assertEquals(setOf("playback-1-0"), reactions.likedNoteIds.value) }
+        compose.runOnIdle { assertTrue(notesState.notes.single().liked) }
         compose.onNodeWithContentDescription(text(R.string.common_back)).performClick()
-        compose.onNodeWithText(text(R.string.developer_note_playback_title)).assertIsDisplayed()
+        compose.onNodeWithText(note.title).assertIsDisplayed()
         compose.onNodeWithContentDescription(text(R.string.common_close)).performClick()
-        compose.onNodeWithText(text(R.string.developer_note_playback_title)).assertDoesNotExist()
+        compose.onNodeWithText(note.title).assertDoesNotExist()
+    }
+
+    @Test
+    fun homeReminderPreviewSwitchesTheSameSlotFromFeedbackToUpdates() {
+        val feedback = text(R.string.feedback_unread_pill)
+        val updates = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.home_today_updates_format, 2)
+        val markRead = text(R.string.settings_preview_mark_read)
+        val restoreUnread = text(R.string.settings_preview_restore_unread)
+        var showUpdates by mutableStateOf(true)
+        var showReplies by mutableStateOf(true)
+        compose.setContent {
+            MaterialTheme {
+                HomeSettingsPreview(false, false, false, updates = showUpdates, replies = showReplies)
+            }
+        }
+
+        val feedbackNode = compose.onNodeWithText(feedback).assertIsDisplayed()
+        val feedbackBounds = feedbackNode.fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText(updates).assertDoesNotExist()
+        compose.onNodeWithText(markRead).performClick()
+        compose.onNodeWithText(feedback).assertDoesNotExist()
+        val updateBounds = compose.onNodeWithText(updates).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(abs(feedbackBounds.center.x - updateBounds.center.x) <= 1f)
+        assertTrue(abs(feedbackBounds.center.y - updateBounds.center.y) <= 1f)
+        compose.onNodeWithText(restoreUnread).performClick()
+        feedbackNode.assertIsDisplayed()
+
+        compose.runOnIdle { showReplies = false }
+        compose.onNodeWithText(updates).assertIsDisplayed()
+        compose.onNodeWithText(markRead).assertDoesNotExist()
+        compose.runOnIdle { showUpdates = false }
+        compose.onNodeWithText(updates).assertDoesNotExist()
+        compose.onNodeWithText(feedback).assertDoesNotExist()
+        compose.runOnIdle { showReplies = true }
+        feedbackNode.assertIsDisplayed()
+        compose.onNodeWithText(markRead).assertDoesNotExist()
     }
 
     @Test

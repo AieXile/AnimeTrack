@@ -255,18 +255,22 @@ private fun PreviewHomeHeader(
 }
 
 @Composable
-private fun PreviewHomeActions() {
+internal fun PreviewHomeActions(centerContent: @Composable () -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            rememberAppIconPainter(AppIcon.ACCOUNT_CIRCLE), null,
-            Modifier.size(21.dp).background(colors.secondaryContainer, CircleShape), tint = colors.onSecondaryContainer
-        )
-        Icon(rememberAppIconPainter(AppIcon.LIST_ARROW), null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+        Box(Modifier.width(21.dp), contentAlignment = Alignment.CenterStart) {
+            Icon(
+                rememberAppIconPainter(AppIcon.ACCOUNT_CIRCLE), null,
+                Modifier.size(21.dp).background(colors.secondaryContainer, CircleShape), tint = colors.onSecondaryContainer
+            )
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { centerContent() }
+        Box(Modifier.width(21.dp), contentAlignment = Alignment.CenterEnd) {
+            Icon(rememberAppIconPainter(AppIcon.LIST_ARROW), null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+        }
     }
 }
 

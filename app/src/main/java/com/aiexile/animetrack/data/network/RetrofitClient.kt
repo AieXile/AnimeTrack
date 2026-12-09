@@ -623,6 +623,10 @@ object RetrofitClient {
         updateServerRetrofit.create(UpdateApi::class.java)
     }
 
+    internal val developerNotesApi: DeveloperNotesApiService by lazy {
+        updateServerRetrofit.create(DeveloperNotesApiService::class.java)
+    }
+
     /** 更新检查（GitHub 兜底源） */
     val githubUpdateApi: GitHubUpdateApi by lazy {
         githubRetrofit.create(GitHubUpdateApi::class.java)
