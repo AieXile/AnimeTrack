@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.view.Choreographer
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,6 +20,8 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.font.Font
@@ -27,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.aiexile.animetrack.data.BenchmarkFixture
 import com.aiexile.animetrack.data.SettingsRepository
 import com.aiexile.animetrack.data.ChromeStyle
 import com.aiexile.animetrack.data.AppLanguage
@@ -219,13 +223,17 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         // 采集包：按测试传入的材质与固定导航配置启动，避免依赖设置页 UI 自动化。
-        if (BuildConfig.BENCHMARK_MODE) {
+        if (BuildConfig.BENCHMARK_MODE && intent.hasExtra(BENCHMARK_STYLE_EXTRA)) {
+            val count = intent.getIntExtra("benchmark_count", 1_000)
             val requestedStyle = intent?.getStringExtra(BENCHMARK_STYLE_EXTRA)
             val repository = AppContainer.getSettingsRepository()
             appScope.launch {
                 repository.setHideTopBarOnScrollEnabled(true)
+                repository.setSeriesStackEnabled(true)
                 ChromeStyle.entries.firstOrNull { it.name == requestedStyle }
                     ?.let { repository.setChromeStyle(it) }
+                BenchmarkFixture.prepare(applicationContext, AppContainer.getAnimeDatabase(), count)
+                android.util.Log.i("BenchmarkFixture", "ready $requestedStyle $count")
             }
         }
 
@@ -245,7 +253,7 @@ class MainActivity : ComponentActivity() {
         // 字体异步加载：先用默认 FontFamily 渲染 UI，后台加载自定义字体完成后通过 StateFlow 触发更新。
         // 保留原 CUSTOM 分支路径判断逻辑（非空 + File.exists），仅将 Typeface.createFromFile 移至 IO 线程。
         val settingsRepository = AppContainer.getSettingsRepository()
-        appScope.launch {
+        lifecycleScope.launch(Dispatchers.IO) {
             settingsRepository.customFontPathFlow.collect { path ->
                 val loaded = if (!path.isNullOrBlank() && File(path).exists()) {
                     FontFamily(android.graphics.Typeface.createFromFile(path))
@@ -256,7 +264,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         // 本机字体异步解析：选择值、界面语言或字体文件变化时重新解析。
-        appScope.launch {
+        lifecycleScope.launch(Dispatchers.IO) {
             combine(
                 settingsRepository.deviceFontSelectionFlow,
                 settingsRepository.appLanguageFlow,
@@ -355,6 +363,10 @@ class MainActivity : ComponentActivity() {
                     LocalStatusBadgeTransitionMode provides statusBadgeTransitionMode
                 ) {
                     val splashDismissed by splashDismissed.collectAsStateWithLifecycle()
+                    if (BuildConfig.BENCHMARK_MODE) {
+                        val gridReady by AppContainer.firstFrameRendered.collectAsStateWithLifecycle()
+                        ReportDrawnWhen { splashDismissed && gridReady }
+                    }
                     val widgetEntry by pendingWidgetEntry.collectAsStateWithLifecycle()
                     AnimeTrackApp(
                         settingsRepository = settingsRepository,

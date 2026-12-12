@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import com.aiexile.animetrack.BuildConfig
 import com.aiexile.animetrack.R
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -203,7 +204,10 @@ fun HomeScreen(
     // 监听 gridState 首次出现可见项（即首帧布局完成），调用 ViewModel 标记方法。
     // 注意：markFirstFrameRendered() 在 HomeViewModel 中实现，由 Task 5 完成。
     LaunchedEffect(Unit) {
-        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.isNotEmpty() }
+        snapshotFlow {
+            val visible = gridState.layoutInfo.visibleItemsInfo
+            if (BuildConfig.BENCHMARK_MODE) visible.any { it.index > 0 } else visible.isNotEmpty()
+        }
             .first { it }
         viewModel.markFirstFrameRendered()
     }

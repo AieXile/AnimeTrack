@@ -22,7 +22,7 @@ internal class BaselineUiJourney(private val device: UiDevice) {
     private val width = device.displayWidth
     private val height = device.displayHeight
 
-    fun prepare(style: String) {
+    fun prepare(style: String, count: Int = 1_000) {
         check(android.os.Build.VERSION.SDK_INT >= 33) {
             "三档材质自动采集要求 Android 13+，不使用需要 root 的回退路径"
         }
@@ -32,9 +32,18 @@ internal class BaselineUiJourney(private val device: UiDevice) {
         // 启动前先核对安装包；绝不对正式包执行 force-stop / clear / uninstall。
         appContext.packageManager.getApplicationInfo(PACKAGE_NAME, 0)
         mark("launching benchmark app with $style")
-        launchFresh(style)
-        // 采集包自行写入测试数据；这里只按固定时长等待首屏与数据落库。
-        SystemClock.sleep(4_000)
+        require(style in setOf("STANDARD", "HAZE", "LIQUID_GLASS"))
+        require(count in setOf(100, 1_000, 5_000, 10_000))
+        launchFresh(style, count)
+        val deadline = SystemClock.elapsedRealtime() + 30_000
+        while (true) {
+            val pid = device.executeShellCommand("pidof -s $PACKAGE_NAME").trim()
+            if (pid.toIntOrNull() != null && device.executeShellCommand(
+                    "logcat -d --pid=$pid -s BenchmarkFixture:I"
+                ).contains("ready $style $count")) break
+            check(SystemClock.elapsedRealtime() < deadline) { failMessage("fixture timeout") }
+            SystemClock.sleep(250)
+        }
         mark("$style prepared")
     }
 
@@ -42,6 +51,12 @@ internal class BaselineUiJourney(private val device: UiDevice) {
 
     fun runHotPaths(style: String) {
         phase = "$style/hotpaths"
+        scrollGrid()
+        openDetailAndBack()
+        navigateTabs()
+    }
+
+    fun scrollGrid() {
         mark("grid fling down/up")
         swipe(0.5f, 0.72f, 0.5f, 0.30f, 120)
         SystemClock.sleep(600)
@@ -51,7 +66,9 @@ internal class BaselineUiJourney(private val device: UiDevice) {
         SystemClock.sleep(600)
         swipe(0.5f, 0.20f, 0.5f, 0.80f, 90)
         SystemClock.sleep(600)
+    }
 
+    fun openDetailAndBack() {
         mark("open detail and back")
         tap(0.18f, 0.26f)
         SystemClock.sleep(1_200)
@@ -61,7 +78,9 @@ internal class BaselineUiJourney(private val device: UiDevice) {
         SystemClock.sleep(500)
         device.executeShellCommand("input keyevent 4")
         SystemClock.sleep(900)
+    }
 
+    private fun navigateTabs() {
         mark("pager swipe")
         swipe(0.20f, 0.94f, 0.63f, 0.94f, 300)
         SystemClock.sleep(900)
@@ -95,7 +114,7 @@ internal class BaselineUiJourney(private val device: UiDevice) {
         mark("back home")
         tap(0.18f, 0.94f)
         SystemClock.sleep(700)
-        mark("$style hot paths complete")
+        mark("hot paths complete")
     }
 
     private fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Int) {
@@ -111,14 +130,14 @@ internal class BaselineUiJourney(private val device: UiDevice) {
     private fun px(fraction: Float) = (width * fraction).toInt()
     private fun py(fraction: Float) = (height * fraction).toInt()
 
-    private fun launchFresh(style: String) {
+    private fun launchFresh(style: String, count: Int) {
         device.executeShellCommand("am force-stop $PACKAGE_NAME")
-        // 不用 -W：部分 ROM 上等待首帧回报会长时间不返回；改为固定等待。
+        // 部分 ROM 的 -W 会卡住，由 prepare 轮询该进程的样本就绪日志。
         device.executeShellCommand(
             "am start -n $PACKAGE_NAME/com.aiexile.animetrack.MainActivity " +
-                "--es benchmark_style $style"
+                "--es benchmark_style $style --ei benchmark_count $count"
         )
-        SystemClock.sleep(3_000)
+        SystemClock.sleep(500)
     }
 
     private fun mark(message: String) = Log.i("BaselineJourney", "$phase: $message")

@@ -562,6 +562,7 @@ fun AnimeDetailScreen(
                     onNavigateBack()
                 }
             },
+            shareGlassContent = { !detailTransitionSettled || sharedTransitionScope?.isTransitionActive == true },
             titleContent = detailTopBarTitle,
             actions = detailTopBarActions,
             topBarModifier = Modifier.onGloballyPositioned { coordinates ->

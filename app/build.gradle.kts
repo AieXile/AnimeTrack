@@ -82,26 +82,22 @@ android {
             // 触发"存在不兼容，无法同时安装"。此处让 placeholder 跟随 debug 包名。
             manifestPlaceholders["JPUSH_PKGNAME"] = defaultConfig.applicationId + applicationIdSuffix
         }
-        // benchmark 构建类型：继承 release 配置，供 macrobenchmark / baseline profile 录制使用。
-        // 不可调试、不混淆；采集变体的包名隔离在下方 finalizeDsl 统一设置。
+        getByName("release") {
+            // 故障对照使用 -Panimetrack.r8=false，默认正式包与测量包均启用 R8。
+            isMinifyEnabled = providers.gradleProperty("animetrack.r8").orNull?.toBooleanStrict() ?: true
+            isShrinkResources = isMinifyEnabled
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // 不再回落 debug 签名，避免把 debug 签名混进同包名的正式产物
+            if (isSigningReady) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         create("benchmark") {
             initWith(getByName("release"))
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
             isDebuggable = false
             proguardFiles("benchmark-rules.pro")
-        }
-        getByName("release") {
-            // 完全关闭 R8：代码不混淆、不优化、不移除
-            // 注意：isShrinkResources 必须配合 isMinifyEnabled=true 使用（AGP 硬性约束），
-            //       故资源瘦身一并关闭。如未来需要资源瘦身，需重新启用 minify 并配置 -dontobfuscate。
-            isMinifyEnabled = false
-            isShrinkResources = false
-            // 签名参数只存在于 CI Secrets：本地缺少 KEYSTORE_* 时产出未签名包（app-release-unsigned.apk），
-            // 不再回落 debug 签名，避免把 debug 签名混进同包名的正式产物
-            if (isSigningReady) {
-                signingConfig = signingConfigs.getByName("release")
-            }
         }
     }
     compileOptions {
@@ -137,17 +133,20 @@ android {
 // Profile 插件会另外生成 benchmarkRelease / nonMinifiedRelease；不能只隔离手写的
 // benchmark，否则 generateReleaseBaselineProfile 仍可能安装与正式版同名的采集 APK。
 androidComponents {
+    // 手写 benchmark 可单独验证真实首启流程，插件的性能采集包始终维持隔离。
+    val smokeTest = providers.gradleProperty("animetrack.r8Smoke").orNull?.toBooleanStrict() ?: false
     finalizeDsl { extension ->
         extension.buildTypes.matching {
             it.name.startsWith("benchmark") || it.name.startsWith("nonMinified")
         }.configureEach {
-            applicationIdSuffix = ".benchmark"
+            val smoke = smokeTest && name == "benchmark"
+            applicationIdSuffix = if (smoke) ".r8check" else ".benchmark"
             versionNameSuffix = "-benchmark"
             signingConfig = extension.signingConfigs.getByName("debug")
-            manifestPlaceholders["JPUSH_PKGNAME"] = "com.aiexile.animetrack.benchmark"
-            manifestPlaceholders["JPUSH_ENABLED"] = "false"
+            manifestPlaceholders["JPUSH_PKGNAME"] = extension.defaultConfig.applicationId + applicationIdSuffix
+            manifestPlaceholders["JPUSH_ENABLED"] = smoke.toString()
             // 仅采集包：跳过首启/隐私流程、预置测试数据，避免 UIAutomation 依赖系统弹窗。
-            buildConfigField("boolean", "BENCHMARK_MODE", "true")
+            buildConfigField("boolean", "BENCHMARK_MODE", (!smoke).toString())
         }
     }
 }

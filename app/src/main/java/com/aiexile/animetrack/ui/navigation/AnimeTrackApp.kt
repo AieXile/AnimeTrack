@@ -83,7 +83,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.aiexile.animetrack.R
-import com.aiexile.animetrack.data.BenchmarkFixture
 import com.aiexile.animetrack.data.ChromeStyle
 import com.aiexile.animetrack.data.FabLocation
 import com.aiexile.animetrack.data.NavigationStyle
@@ -114,6 +113,7 @@ import com.aiexile.animetrack.ui.components.HazeNavBackdropBlur
 import com.aiexile.animetrack.ui.components.LiquidGlassNavBackdropBlur
 import com.aiexile.animetrack.ui.components.SideNavigationRail
 import com.aiexile.animetrack.ui.components.chrome.LocalAdvancedBlurConfig
+import com.aiexile.animetrack.ui.components.chrome.capsulePagerSource
 import com.aiexile.animetrack.ui.components.isCompactWidth
 import com.aiexile.animetrack.ui.components.liquidGlassCapsuleMaterial
 import com.aiexile.animetrack.ui.components.toLiquifyBackdrop
@@ -155,7 +155,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -184,20 +183,10 @@ fun AnimeTrackApp(
     val privacyAccepted by settingsRepository.privacyPolicyAccepted.collectAsStateWithLifecycle(null)
     // 首启「帮助改进应用」弹窗：隐私同意后展示一次（崩溃追踪开关选择）
     val helpImproveDialogShown by settingsRepository.helpImproveDialogShown.collectAsStateWithLifecycle(null)
-    // 采集包跳过首启/隐私流程并预置测试数据；正式包 BENCHMARK_MODE 恒为 false，行为不变。
+    // 采集包跳过首启/隐私流程；正式包 BENCHMARK_MODE 恒为 false，行为不变。
     val benchmarkMode = BuildConfig.BENCHMARK_MODE
     val effectiveFirstLaunch = if (benchmarkMode) false else isFirstLaunch
     val effectivePrivacyAccepted = if (benchmarkMode) true else privacyAccepted
-    LaunchedEffect(benchmarkMode) {
-        if (!benchmarkMode) return@LaunchedEffect
-        val repository = AppContainer.getAnimeRepository()
-        withContext(Dispatchers.IO) {
-            if (repository.getAllAnimes().first().isEmpty()) {
-                repository.insertAnimes(BenchmarkFixture.animes())
-            }
-        }
-    }
-
     // 更新 / 公告两个子 ViewModel 由本层持有：HomeViewModel 只做编排，不再拥有它们
     val updateViewModel: UpdateViewModel = viewModel(
         factory = object : ViewModelProvider.Factory {
@@ -1077,22 +1066,7 @@ private fun CapsuleNavLayout(
     Box(modifier = Modifier.fillMaxSize()) {
         // 采样源：只包 Pager 内容，磨砂层与胶囊都不能落在录制子树里
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (chromeStyle == ChromeStyle.LIQUID_GLASS) {
-                        Modifier.layerBackdrop(navBackdrop)
-                    } else {
-                        Modifier
-                    }
-                )
-                .then(
-                    if (chromeStyle == ChromeStyle.HAZE) {
-                        Modifier.hazeSource(state = hazeState)
-                    } else {
-                        Modifier
-                    }
-                )
+            modifier = Modifier.fillMaxSize().capsulePagerSource(chromeStyle, navBackdrop, hazeState)
         ) {
             HorizontalPager(
                 state = pagerState,
@@ -1596,8 +1570,9 @@ private fun MainOverlay(
                             look = GlassLook.Liquid,
                             darkTheme = darkTheme
                         ) {
+                            // 回顶按钮会撑高外层 Box。整组也要贴底，组内对齐只约束胶囊和加号。
                             LiquidGlassGroup(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                                 material = capsuleMaterial,
                                 merge = 0.70f,
                                 contentAlignment = Alignment.BottomCenter

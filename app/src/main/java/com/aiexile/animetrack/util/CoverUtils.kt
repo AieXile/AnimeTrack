@@ -21,10 +21,15 @@ import java.time.temporal.ChronoUnit
  * 使调用方走占位图分支而非加载失败空白。
  */
 fun resolveCoverModel(coverUrl: String?): Any? {
+    val model = coverRequestData(coverUrl)
+    return if (model is File && (!model.exists() || model.length() == 0L)) null else model
+}
+
+/** 仅转换路径。列表组合时不读取文件系统，缺失和损坏交由 Coil 异步回报。 */
+private fun coverRequestData(coverUrl: String?): Any? {
     if (coverUrl.isNullOrBlank()) return null
     return if (coverUrl.startsWith("/") || coverUrl.startsWith("file://")) {
-        val file = File(coverUrl.removePrefix("file://"))
-        if (file.exists() && file.length() > 0) file else null
+        File(coverUrl.removePrefix("file://"))
     } else {
         // lain.bgm.tv 走「镜像开启 → 自有服务器反代；关闭 → wsrv.nl」
         BangumiImageUrlResolver.resolve(coverUrl)
@@ -51,11 +56,9 @@ fun coverMemoryCacheKey(coverUrl: String?): String? {
  *   形成双份存储；仅用内存缓存加速列表滑动。
  * - 网络 URL：走 Coil diskCache（`cacheDir/image_cache/`）。
  *
- * 调用方迁移：AnimeCard / AnimeCardStack / ScheduleScreen / AnimeDetailScreen 等
- * 可逐步替换内联的 ImageRequest.Builder 链为此函数（由各对应任务执行，本函数不强制调用方变更）。
  */
 fun coverImageRequestForList(context: Context, coverUrl: String?): ImageRequest {
-    val model = resolveCoverModel(coverUrl)
+    val model = coverRequestData(coverUrl)
     val isLocalFile = model is File
     return ImageRequest.Builder(context)
         .data(model)

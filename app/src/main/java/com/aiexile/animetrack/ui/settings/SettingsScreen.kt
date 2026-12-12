@@ -220,23 +220,17 @@ fun SettingsScreen(
             .collectAsStateWithLifecycle(repository.cachedUpdateNotificationEnabled()).value
     } ?: false
 
-    // 账号磁贴头像：优先 AnimeTrack 账号，其次 Bilibili / Bangumi
-    val userAvatar by settingsViewModel.userAvatar.collectAsStateWithLifecycle()
-    val bangumiAvatar by settingsViewModel.bangumiAvatar.collectAsStateWithLifecycle()
-    val bilibiliAvatar by settingsViewModel.bilibiliAvatar.collectAsStateWithLifecycle()
-
-    val fabLocation = settingsRepository?.let { repository ->
-        repository.fabLocation
-            .collectAsStateWithLifecycle(FabLocation.NAV_BAR).value
-    } ?: FabLocation.NAV_BAR
-    val recentSettingIds = settingsRepository?.let { repository ->
+    // 布局切换期间两侧都需要数据，直到退出动画结束再取消订阅。
+    val needsBento = bentoLayout || displayedBento
+    val needsClassic = !bentoLayout || !displayedBento
+    val recentSettingIds = settingsRepository?.takeIf { needsBento || searchActive }?.let { repository ->
         repository.recentSettings
             .collectAsStateWithLifecycle(repository.cachedRecentSettings()).value
     } ?: emptyList()
-    val persistedTileOrder = settingsRepository?.let { repository ->
+    val persistedTileOrder = settingsRepository?.takeIf { needsBento }?.let { repository ->
         repository.settingsTileOrder
             .collectAsStateWithLifecycle(repository.cachedSettingsTileOrder()).value
-    } ?: SettingsTileId.defaultOrder.map { it.id }
+    } ?: emptyList()
 
     // 搜索态返回按钮：与顶栏 navigationIcon 共用，收起搜索而不退出设置页
     val closeSearch: (() -> Unit)? = if (searchActive) {
@@ -317,25 +311,6 @@ fun SettingsScreen(
         val userTokenExpired by settingsViewModel.userTokenExpired.collectAsStateWithLifecycle()
         val anyTokenExpired = bilibiliTokenExpired || bangumiTokenExpired || userTokenExpired
 
-        // AnimeTrack 头像可能是站内相对路径，登录态才展示，避免退出后残留
-        val resolvedUserAvatar = userAvatar?.let {
-            if (it.startsWith("http")) it else "https://www.aiexile.top$it"
-        }
-        val accountAvatar = remember(
-            resolvedUserAvatar,
-            bilibiliAvatar,
-            bangumiAvatar,
-            userLoggedIn,
-            bilibiliLoggedIn,
-            bangumiLoggedIn
-        ) {
-            listOf(
-                resolvedUserAvatar.takeIf { userLoggedIn },
-                bilibiliAvatar.takeIf { bilibiliLoggedIn },
-                bangumiAvatar.takeIf { bangumiLoggedIn }
-            ).firstOrNull { !it.isNullOrBlank() }
-        }
-
         // ---- 各设置项的标题 / 副标题 ----
         val animetrackConnectedText = stringResource(R.string.settings_animetrack_connected)
         val bilibiliConnectedText = stringResource(R.string.settings_bilibili_connected)
@@ -363,32 +338,9 @@ fun SettingsScreen(
             else -> stringResource(R.string.settings_theme_system)
         }
 
-        // ---- 磁贴需要的实时状态：界面材质、导航样式与标签模式 ----
         val chromeStyle = LocalChromeStyle.current
-        val navigationStyle = settingsRepository?.let { repository ->
-            repository.navigationStyle
-                .collectAsStateWithLifecycle(NavigationStyle.CAPSULE).value
-        } ?: NavigationStyle.CAPSULE
-        val navigationLabelMode = settingsRepository?.let { repository ->
-            repository.navigationLabelMode
-                .collectAsStateWithLifecycle(repository.cachedNavigationLabelMode()).value
-        } ?: NavigationLabelMode.ICON_AND_TEXT
-        // 外观大卡预览底部导航：按用户实际开启的页签渲染真实图标
-        val showFavorites = settingsRepository?.let { repository ->
-            repository.showFavorites.collectAsStateWithLifecycle(false).value
-        } ?: false
-        val showTimeline = settingsRepository?.let { repository ->
-            repository.showTimeline.collectAsStateWithLifecycle(true).value
-        } ?: true
-        val showSchedule = settingsRepository?.let { repository ->
-            repository.showSchedule.collectAsStateWithLifecycle(true).value
-        } ?: true
-        val previewNavIconList = remember(showFavorites, showTimeline, showSchedule) {
-            previewNavIcons(showFavorites, showTimeline, showSchedule)
-        }
-
         // ---- 快捷入口：最近使用 + 状态推荐 ----
-        val quickDestinations = remember(
+        val quickDestinations = if (needsBento || searchActive) remember(
             recentSettingIds,
             userLoggedIn,
             updateNotificationVisible,
@@ -400,14 +352,14 @@ fun SettingsScreen(
                 updateNotificationVisible = updateNotificationVisible,
                 updateNotificationEnabled = updateNotificationEnabled
             )
-        }
-        val recentDestinations = remember(recentSettingIds, updateNotificationVisible) {
+        } else emptyList()
+        val recentDestinations = if (searchActive) remember(recentSettingIds, updateNotificationVisible) {
             recentSettingIds
                 .mapNotNull { QuickSettingDestination.fromId(it) }
                 .filter { it != QuickSettingDestination.NOTIFICATIONS || updateNotificationVisible }
                 .distinct()
                 .take(4)
-        }
+        } else emptyList()
 
         val recordQuickSetting: (QuickSettingDestination) -> Unit = { destination ->
             settingsViewModel.recordRecentSetting(destination.id)
@@ -440,9 +392,10 @@ fun SettingsScreen(
         }
 
         // ---- Bento 磁贴顺序：拖动结束后持久化 ----
-        val initialTileOrder = remember { normalizedTileOrder(persistedTileOrder) }
-        val tileOrder = remember {
-            mutableStateListOf<SettingsTileId>().apply { addAll(initialTileOrder) }
+        val tileOrder = remember(needsBento) {
+            mutableStateListOf<SettingsTileId>().apply {
+                if (needsBento) addAll(normalizedTileOrder(persistedTileOrder))
+            }
         }
 
         val themeSubtitleFormat = stringResource(R.string.settings_theme_subtitle_format)
@@ -459,18 +412,12 @@ fun SettingsScreen(
         val dataManageTitle = stringResource(R.string.settings_data_manage)
         val dataManageSubtitle = stringResource(R.string.settings_data_manage_subtitle)
 
-        val updateNotificationTitle = stringResource(R.string.settings_update_notification)
-
         val aboutTitle = stringResource(R.string.settings_about)
-        val tmdbApiKey = settingsRepository?.tmdbApiKey?.collectAsStateWithLifecycle(initialValue = null)?.value
-        val notificationHour = settingsRepository?.updateNotificationHour?.collectAsStateWithLifecycle(9)?.value ?: 9
-        val notificationMinute = settingsRepository?.updateNotificationMinute?.collectAsStateWithLifecycle(0)?.value ?: 0
-        val notificationSubtitle = if (updateNotificationEnabled) {
-            stringResource(R.string.settings_update_notification_summary, notificationHour, notificationMinute)
-        } else {
-            stringResource(R.string.settings_update_notification_disabled)
-        }
-        val classicEntries = buildList {
+        val showClassic = needsClassic && !searchActive
+        val tmdbApiKey = if (showClassic || showClassicTmdbDialog) {
+            settingsRepository?.tmdbApiKey?.collectAsStateWithLifecycle(initialValue = null)?.value
+        } else null
+        val classicEntries = if (showClassic) buildList {
             add(ClassicSettingsEntry("login", stringResource(R.string.settings_login), AppIcon.IDENTITY_PLATFORM, loginSubtitle) {
                 openQuickSetting(QuickSettingDestination.LOGIN)
             })
@@ -501,6 +448,14 @@ fun SettingsScreen(
                 openQuickSetting(QuickSettingDestination.DATA)
             })
             if (updateNotificationVisible) {
+                val updateNotificationTitle = stringResource(R.string.settings_update_notification)
+                val notificationHour = settingsRepository?.updateNotificationHour?.collectAsStateWithLifecycle(9)?.value ?: 9
+                val notificationMinute = settingsRepository?.updateNotificationMinute?.collectAsStateWithLifecycle(0)?.value ?: 0
+                val notificationSubtitle = if (updateNotificationEnabled) {
+                    stringResource(R.string.settings_update_notification_summary, notificationHour, notificationMinute)
+                } else {
+                    stringResource(R.string.settings_update_notification_disabled)
+                }
                 add(ClassicSettingsEntry("notification", updateNotificationTitle, AppIcon.NOTIFICATIONS, notificationSubtitle) {
                     openQuickSetting(QuickSettingDestination.NOTIFICATIONS)
                 })
@@ -516,7 +471,7 @@ fun SettingsScreen(
             add(ClassicSettingsEntry("about", aboutTitle, AppIcon.INFO) {
                 openQuickSetting(QuickSettingDestination.ABOUT)
             })
-        }
+        } else emptyList()
 
         // ---- 搜索结果：具体设置项（标题/描述/关键词模糊匹配，含拼音） ----
         val context = androidx.compose.ui.platform.LocalContext.current
@@ -701,6 +656,30 @@ fun SettingsScreen(
                             )
                         }
                         item(key = "account_sync") {
+                            // 账号磁贴头像：优先 AnimeTrack 账号，其次 Bilibili / Bangumi
+                            val userAvatar by settingsViewModel.userAvatar.collectAsStateWithLifecycle()
+                            val bangumiAvatar by settingsViewModel.bangumiAvatar.collectAsStateWithLifecycle()
+                            val bilibiliAvatar by settingsViewModel.bilibiliAvatar.collectAsStateWithLifecycle()
+
+                            // AnimeTrack 头像可能是站内相对路径，登录态才展示，避免退出后残留
+                            val resolvedUserAvatar = userAvatar?.let {
+                                if (it.startsWith("http")) it else "https://www.aiexile.top$it"
+                            }
+                            val accountAvatar = remember(
+                                resolvedUserAvatar,
+                                bilibiliAvatar,
+                                bangumiAvatar,
+                                userLoggedIn,
+                                bilibiliLoggedIn,
+                                bangumiLoggedIn
+                            ) {
+                                listOf(
+                                    resolvedUserAvatar.takeIf { userLoggedIn },
+                                    bilibiliAvatar.takeIf { bilibiliLoggedIn },
+                                    bangumiAvatar.takeIf { bangumiLoggedIn }
+                                ).firstOrNull { !it.isNullOrBlank() }
+                            }
+
                             val scale by rememberSettingsTileEntranceScale(playEntrance, startEntrance, 0)
                             val bounds = accountSettingsTileBounds(tileTransition)
                             AccountStatusTile(
@@ -720,6 +699,33 @@ fun SettingsScreen(
                         }
                     }
                     item(key = "bento_tiles") {
+                        // 只在磁贴进入组合时订阅预览数据，列表和搜索不参与。
+                        val fabLocation = settingsRepository?.let { repository ->
+                            repository.fabLocation
+                                .collectAsStateWithLifecycle(FabLocation.NAV_BAR).value
+                        } ?: FabLocation.NAV_BAR
+                        val navigationStyle = settingsRepository?.let { repository ->
+                            repository.navigationStyle
+                                .collectAsStateWithLifecycle(NavigationStyle.CAPSULE).value
+                        } ?: NavigationStyle.CAPSULE
+                        val navigationLabelMode = settingsRepository?.let { repository ->
+                            repository.navigationLabelMode
+                                .collectAsStateWithLifecycle(repository.cachedNavigationLabelMode()).value
+                        } ?: NavigationLabelMode.ICON_AND_TEXT
+                        // 外观大卡预览底部导航：按用户实际开启的页签渲染真实图标
+                        val showFavorites = settingsRepository?.let { repository ->
+                            repository.showFavorites.collectAsStateWithLifecycle(false).value
+                        } ?: false
+                        val showTimeline = settingsRepository?.let { repository ->
+                            repository.showTimeline.collectAsStateWithLifecycle(true).value
+                        } ?: true
+                        val showSchedule = settingsRepository?.let { repository ->
+                            repository.showSchedule.collectAsStateWithLifecycle(true).value
+                        } ?: true
+                        val previewNavIconList = remember(showFavorites, showTimeline, showSchedule) {
+                            previewNavIcons(showFavorites, showTimeline, showSchedule)
+                        }
+
                         BentoReorderableGrid(
                             tiles = tileOrder,
                             editMode = tileEditMode,

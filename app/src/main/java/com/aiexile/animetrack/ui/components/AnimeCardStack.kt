@@ -38,16 +38,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -55,14 +52,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import coil.compose.AsyncImage
 import com.aiexile.animetrack.model.Anime
 import com.aiexile.animetrack.ui.theme.isAppDarkTheme
 import com.aiexile.animetrack.ui.theme.LocalCardCoverFullyRounded
 import com.aiexile.animetrack.ui.theme.LocalCardInfoFields
-import com.aiexile.animetrack.util.coverImageRequestForList
 import com.aiexile.animetrack.util.isUnaired
-import com.aiexile.animetrack.util.resolveCoverModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -523,7 +517,7 @@ private fun StackCardLayer(
                 detailSide = false,
                 homeFlight = true,
                 animationActive = {
-                    sharedTransitionScope!!.isTransitionActive && coverContentState!!.isMatchFound
+                    coverContentState!!.isMatchFound && sharedTransitionScope!!.isTransitionActive
                 }
             )
             else -> CoverTopShape
@@ -548,27 +542,7 @@ private fun StackCardLayer(
                     }
                 )
         ) {
-            // 先解析封面模型：空串脏数据/本地文件缺失均解析为 null，走占位图分支
-            val resolvedModel = remember(anime.coverUrl) { resolveCoverModel(anime.coverUrl) }
-            if (resolvedModel != null) {
-                val context = LocalContext.current
-                val coverRequest = remember(anime.coverUrl) {
-                    coverImageRequestForList(context, anime.coverUrl)
-                }
-                AsyncImage(
-                    model = coverRequest,
-                    contentDescription = anime.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .then(imageClip)
-                )
-            } else {
-                EmptyCoverPlaceholder(
-                    modifier = imageClip,
-                    shape = RectangleShape
-                )
-            }
+            AnimeCardCover(anime.coverUrl, anime.title, imageClip)
 
             // 右上角角标：信息栏任意槽位在显示季数进度（"2/3"）时保持观看状态角标；
             // 两侧都不显示进度文字后，季数改由角标呈现，避免季数信息丢失

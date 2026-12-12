@@ -188,11 +188,12 @@ class HomeViewModel(
      * 目标被当前筛选/搜索排除（或迟迟未更新）时返回 null，不打断当前浏览位置。
      */
     suspend fun resolveGridIndexForAnime(target: Anime): Int? {
-        val items = withTimeoutOrNull(SCROLL_TARGET_TIMEOUT_MS) {
-            filteredAnimeListItems.first { list -> list.any { it.matchesScrollTarget(target) } }
-        } ?: return null
-        val index = items.indexOfFirst { it.matchesScrollTarget(target) }
-        return if (index >= 0) index + 1 else null
+        return withTimeoutOrNull(SCROLL_TARGET_TIMEOUT_MS) {
+            filteredAnimeListItems
+                .map { items -> items.indexOfFirst { it.matchesScrollTarget(target) } }
+                .flowOn(Dispatchers.Default)
+                .first { it >= 0 } + 1
+        }
     }
 
     /** 列表项里的目标番剧是否已反映变更（进度时间不早于目标快照；并发多次更新以更晚的为准） */
@@ -297,7 +298,7 @@ class HomeViewModel(
                 && !isUnaired(it.airDate)
                 && (it.status == AnimeStatus.WATCHING || it.status == AnimeStatus.PLANNED)
         }
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = 0
@@ -311,25 +312,16 @@ class HomeViewModel(
             initialValue = ListSortMode.RECENT_PROGRESS
         )
 
-    /** 影响列表排序/分组的筛选参数，用于派生列表的去重防抖 */
-    private data class ListParams(
-        val filter: AnimeFilter,
-        val searchQuery: String,
-        val pinnedIds: Set<Long>,
-        val sortMode: ListSortMode
-    )
+    // 基础顺序与搜索词、临时置顶无关。上游只在数据、筛选或排序方式变化时工作。
+    private val sortedAnimes = combine(
+        animeList, _uiState.map { it.selectedFilter }.distinctUntilChanged(), listSortMode
+    ) { animes, filter, mode ->
+        sortAnimeList(animes, filter, mode)
+    }
 
-    private val listParams: StateFlow<ListParams> = combine(
-        _uiState,
-        listSortMode
-    ) { state, sortMode ->
-        ListParams(state.selectedFilter, state.localSearchQuery, state.todayUpdatePinnedIds, sortMode)
-    }.distinctUntilChanged()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = ListParams(AnimeFilter.ALL, "", emptySet(), ListSortMode.RECENT_PROGRESS)
-        )
+    private val searchAndPins = _uiState
+        .map { it.localSearchQuery to it.todayUpdatePinnedIds }
+        .distinctUntilChanged()
 
     // 系列堆叠开关：hoist 到 ViewModel，避免 Composable 重建时 collectAsState 初始值闪烁
     // 导致 displayList item 数量变化（true=堆叠少项 / false=拆分多项），从而引发滚动位置漂移
@@ -355,23 +347,16 @@ class HomeViewModel(
         }
     }
 
-    /**
-     * 派生的首页列表：仅在数据或筛选参数变化时重新排序/分组。
-     * 排序 + SeriesMatcher 正则分组是 CPU 密集计算，通过 flowOn(Default) 移出主线程，
-     * 避免启动期 DB 写入触发的多次重算阻塞滑动帧；结果仍经 distinctUntilChanged 去重。
-     *
-     * 堆叠开启：调用 SeriesMatcher.groupAnimeList 分组为 Series；
-     * 堆叠关闭：不分组，直接返回扁平 Single 列表，完全按主排序排列。
-     */
+    /** 先过滤、再堆叠，确保搜索命中单季时不会带出同系列其余季。 */
     val filteredAnimeListItems: StateFlow<List<AnimeListItem>> =
-        combine(animeList, listParams, seriesStackEnabled) { animes, params, stackEnabled ->
-            val filtered = getFilteredAnimeList(animes, params.filter, params.searchQuery, params.pinnedIds, params.sortMode)
+        combine(sortedAnimes, searchAndPins, seriesStackEnabled) { sorted, (query, pinnedIds), stackEnabled ->
+            val filtered = applyHomeSearch(sorted, query, pinnedIds)
             val items = if (stackEnabled) {
                 SeriesMatcher.groupAnimeList(filtered)
             } else {
                 filtered.map { AnimeListItem.Single(it) }
             }
-            logGrouping(stackEnabled, items)
+            if (BuildConfig.DEBUG) logGrouping(stackEnabled, items)
             items
         }.flowOn(Dispatchers.Default)
             .distinctUntilChanged()
@@ -439,6 +424,12 @@ class HomeViewModel(
             _uiState.update { it.copy(isLoading = false) }
         }
 
+        // 采集包使用固定的本地系列关系，避免启动更新弹窗或后台回填干扰测量。
+        if (!BuildConfig.BENCHMARK_MODE) startBackgroundTasks()
+        observeProgressChangesAndScrollToTarget()
+    }
+
+    private fun startBackgroundTasks() {
         // 批次 B（延迟 500ms）：短任务
         viewModelScope.launch {
             delay(500)
@@ -505,10 +496,6 @@ class HomeViewModel(
                 .filter { it.type == SseEventTypes.APP_UPDATE }
                 .collect { updateViewModel.checkForUpdate(force = true) }
         }
-
-        // 观看状态/进度变更后卡片会重排：同步把网格定位到变更后的卡片位置，
-        // 保证卡片仍在可视区域内（详见 observeProgressChangesAndScrollToTarget）
-        observeProgressChangesAndScrollToTarget()
     }
 
     /**
@@ -1021,41 +1008,17 @@ class HomeViewModel(
         }
     }
 
-    /**
-     * 监听观看状态/进度变更（特征：已有番剧的 lastProgressAt 被刷新），
-     * 把主界面网格定位到该番剧变更后的位置。
-     *
-     * 自动排序下卡片会按状态区块与最近进度重排（可能落到其他区块、不再位于首屏），
-     * 若网格停留在原滚动位置，卡片会从可视区域消失；因此在变更后立即定位到卡片新位置，
-     * 返回主页时卡片已在可视区域内，共享元素退出动画也能正常匹配。
-     *
-     * 仅比对已有条目的 lastProgressAt（同步流程只改 status/进度不写此字段），
-     * 避免自动同步引起的列表变动误触发定位。
-     */
+    /** 复用写事务里的新旧值，避免每次 Room 失效都在主线程重建全库索引。 */
     private fun observeProgressChangesAndScrollToTarget() {
         viewModelScope.launch {
-            var previousById: Map<Int, Anime>? = null
-            animeList.collect { current ->
-                val previous = previousById
-                previousById = current.associateBy { it.id }
-                if (previous == null) return@collect
-                val changed = current.firstOrNull { new ->
-                    val old = previous[new.id]
-                    old != null && old.lastProgressAt != new.lastProgressAt
-                } ?: return@collect
-                // 只有自动排序会因进度变更重排并需要定位；首字母与手动顺序不随进度变化，
-                // 定位反而打断用户浏览，跳过
-                val mode = listSortMode.value
-                if (mode == ListSortMode.RECENT_PROGRESS) {
-                    AppLogManager.i(SORT_LOG_TAG, "进度变更: 自动排序重排并定位到 ${changed.title}（mode=$mode）")
-                    _scrollToAnimeRequests.tryEmit(changed)
-                } else {
-                    AppLogManager.i(SORT_LOG_TAG, "进度变更: 当前排序不受影响、不定位（mode=$mode）")
+            repository.progressChanges.collect { changed ->
+                if (listSortMode.value == ListSortMode.RECENT_PROGRESS) {
+                    _scrollToAnimeRequests.emit(changed)
                 }
             }
         }
     }
-    
+
     fun onHighlightCompleted() {
         _uiState.update { it.copy(newlyAddedAnimeId = null) }
     }
@@ -1076,8 +1039,7 @@ class HomeViewModel(
             .thenByDescending { it.lastProgressAt ?: it.startDate ?: Long.MIN_VALUE }
 
     // ===== 排序诊断日志 =====
-    // 走 AppLogManager 落盘（正式版同样生效），反馈界面勾选「附带 App 日志」后，
-    // 可在导出的 app_log.txt 中按 "Sort" 检索。仅记录排序键，不写用户隐私数据。
+    // 仅调试包构建全量排序与分组签名，正式包只保留操作级日志。
 
     /** 排序/分组日志的互斥锁与去重签名：仅在结果变化时写一条，避免同序重复刷屏 */
     private val sortLogLock = Any()
@@ -1112,15 +1074,12 @@ class HomeViewModel(
     private fun logSortResult(
         sortMode: ListSortMode,
         filter: AnimeFilter,
-        searchQuery: String,
         totalInput: Int,
         filtered: List<Anime>,
-        result: List<Anime>,
-        pinnedIds: Set<Long>
+        result: List<Anime>
     ) {
         val signature = buildString {
             append(sortMode).append('|').append(filter).append('|')
-            append(searchQuery).append('|').append(pinnedIds.size).append('|')
             result.forEach { append(it.id).append(',') }
         }
         synchronized(sortLogLock) {
@@ -1134,9 +1093,7 @@ class HomeViewModel(
             append(" 输入=").append(totalInput)
             append(" 输出=").append(result.size)
             append(" 置顶=").append(result.count { it.isPinned })
-            append(" 今日临时置顶=").append(pinnedIds.size)
             append(" 未排序新条目=").append(filtered.count { it.manualOrder == null })
-            if (searchQuery.isNotBlank()) append(" 搜索=").append(searchQuery)
             append(" 状态分布=")
             append(
                 AnimeStatus.entries.joinToString("/") { status ->
@@ -1277,14 +1234,9 @@ class HomeViewModel(
             .map { it.first }
     }
 
-    fun getFilteredAnimeList(
-        animeList: List<Anime>,
-        filter: AnimeFilter,
-        searchQuery: String = "",
-        pinnedIds: Set<Long> = emptySet(),
-        sortMode: ListSortMode = ListSortMode.RECENT_PROGRESS
+    private fun sortAnimeList(
+        animeList: List<Anime>, filter: AnimeFilter, sortMode: ListSortMode
     ): List<Anime> {
-        // 排序日志统一由 logSortResult 输出（含模式/筛选/条数/前 N 条排序键），此处不再单独打点
         val filtered = when (filter) {
             AnimeFilter.ALL -> animeList
             AnimeFilter.WATCHING -> animeList.filter { it.status == AnimeStatus.WATCHING }
@@ -1302,29 +1254,11 @@ class HomeViewModel(
             ListSortMode.RECENT_PROGRESS -> autoSortList(filtered)
         }
 
-        val result = if (searchQuery.isNotBlank()) {
-            sorted.filter { it.title.contains(searchQuery, ignoreCase = true) }
-        } else if (pinnedIds.isNotEmpty()) {
-            val pinned = sorted.filter { it.id.toLong() in pinnedIds }
-            val unpinned = sorted.filter { it.id.toLong() !in pinnedIds }
-            pinned + unpinned
-        } else {
-            sorted
+        val result = if (sortMode == ListSortMode.MANUAL) sorted else sorted.pinnedFirst()
+        if (BuildConfig.DEBUG) {
+            logSortResult(sortMode, filter, animeList.size, filtered, result)
         }
-
-        // 用户手动置顶的卡片固定排在最前，不受筛选/排序/搜索影响；
-        // sortedBy 为稳定排序，多个置顶之间及其余卡片仍保持上述排序顺序
-        val finalList = result.sortedBy { !it.isPinned }
-        logSortResult(
-            sortMode = sortMode,
-            filter = filter,
-            searchQuery = searchQuery,
-            totalInput = animeList.size,
-            filtered = filtered,
-            result = finalList,
-            pinnedIds = pinnedIds
-        )
-        return finalList
+        return result
     }
 
     fun updateLocalSearchQuery(query: String) {
@@ -1498,4 +1432,18 @@ class HomeViewModel(
             ) as T
         }
     }
+}
+
+/** 置顶是稳定分区，搜索和临时置顶都不重新执行标题/日期排序。 */
+internal fun List<Anime>.pinnedFirst(): List<Anime> {
+    if (none { it.isPinned }) return this
+    val (pinned, others) = partition { it.isPinned }
+    return pinned + others
+}
+
+internal fun applyHomeSearch(sorted: List<Anime>, query: String, todayIds: Set<Long>): List<Anime> {
+    if (query.isNotBlank()) return sorted.filter { it.title.contains(query, ignoreCase = true) }
+    if (todayIds.isEmpty()) return sorted
+    val (today, others) = sorted.partition { it.id.toLong() in todayIds }
+    return (today + others).pinnedFirst()
 }

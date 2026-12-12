@@ -6,6 +6,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import com.aiexile.animetrack.data.ChromeStyle
 import com.aiexile.animetrack.ui.components.AdvancedBlurConfig
 import com.kyant.backdrop.backdrops.LayerBackdrop
@@ -50,12 +52,41 @@ fun rememberChromeSources(style: ChromeStyle): ChromeSources {
  * 把采样源挂到页面内容根上：
  * - 标准档原样返回（内容不需要为玻璃准备任何东西）；
  * - 毛玻璃档挂 hazeSource；
- * - 液态玻璃档挂 layerBackdrop。
+ * - 液态玻璃档挂 layerBackdrop。复杂页面可让渐进模糊各层共用本帧内容。
  */
-fun Modifier.chromeSource(style: ChromeStyle, sources: ChromeSources): Modifier = when (style) {
+fun Modifier.chromeSource(
+    style: ChromeStyle,
+    sources: ChromeSources,
+    shareGlassContent: (() -> Boolean)? = null
+): Modifier = when (style) {
     ChromeStyle.STANDARD -> this
     ChromeStyle.HAZE -> sources.hazeState?.let { hazeSource(state = it) } ?: this
-    ChromeStyle.LIQUID_GLASS -> sources.backdrop?.let { layerBackdrop(it) } ?: this
+    ChromeStyle.LIQUID_GLASS -> sources.backdrop?.let {
+        val source = layerBackdrop(it)
+        // 保持采样节点和内容层不变，只在转场期间强制离屏合成。
+        if (shareGlassContent == null) source else source.graphicsLayer {
+            compositingStrategy = if (shareGlassContent()) {
+                CompositingStrategy.Offscreen
+            } else {
+                CompositingStrategy.Auto
+            }
+        }
+    } ?: this
+}
+
+/**
+ * 胶囊布局的顶栏、底部磨砂和悬浮按钮同时采样 Pager。将内容层放在采样节点内侧，
+ * 同一帧的多个效果可以复用已经合成的页面，玻璃自身仍在源外，每帧跟随内容更新。
+ */
+internal fun Modifier.capsulePagerSource(
+    style: ChromeStyle, backdrop: LayerBackdrop, hazeState: HazeState
+): Modifier {
+    val source = when (style) {
+        ChromeStyle.STANDARD -> return this
+        ChromeStyle.HAZE -> hazeSource(state = hazeState)
+        ChromeStyle.LIQUID_GLASS -> layerBackdrop(backdrop)
+    }
+    return source.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
 }
 
 /**

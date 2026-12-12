@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,8 @@ internal fun MonthIndexer(
     onIndexSeek: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // 月份相同但在看条数变化时，手势协程仍须使用新的月份起点。
+    val seek by rememberUpdatedState(onIndexSeek)
     var isSeeking by remember { mutableStateOf(false) }
     var contentHeightPx by remember { mutableIntStateOf(0) }
 
@@ -72,14 +75,14 @@ internal fun MonthIndexer(
                     onDragStart = { offset ->
                         if (months.isNotEmpty()) {
                             isSeeking = true
-                            onIndexSeek(indexOfY(offset.y))
+                            seek(indexOfY(offset.y))
                         }
                     },
                     onDragEnd = { isSeeking = false },
                     onDragCancel = { isSeeking = false },
                     onVerticalDrag = { change, _ ->
                         change.consume()
-                        if (months.isNotEmpty()) onIndexSeek(indexOfY(change.position.y))
+                        if (months.isNotEmpty()) seek(indexOfY(change.position.y))
                     }
                 )
             }

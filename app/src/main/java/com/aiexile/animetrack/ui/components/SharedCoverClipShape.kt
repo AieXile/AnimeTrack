@@ -34,7 +34,8 @@ internal fun Modifier.clipCover(shape: Shape, inSharedLayer: Boolean): Modifier 
     if (!inSharedLayer) return clip(shape)
     // 先在封面的本地坐标内裁剪，再让共享元素移动已经裁好的内容。
     return drawWithCache {
-        val mask = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val mask = (outline as? Outline.Generic)?.path ?: Path().apply { addOutline(outline) }
         onDrawWithContent {
             clipPath(mask) { this@onDrawWithContent.drawContent() }
         }
@@ -163,6 +164,7 @@ fun rememberSharedCoverClipShape(
         detailSide,
         animationSpec = if (homeFlight) HomeCoverCornerAnimation else SharedCoverProgressSpring
     )
+    // 未配对的封面不随全局转场起止反复重建裁剪路径。
     val latestAnimationActive = rememberUpdatedState(animationActive)
     return remember(cornerRadius, progressState, detailSide, homeFlight) {
         SharedCoverClipShape(cornerRadius, progressState, detailSide, homeFlight) {

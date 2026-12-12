@@ -46,6 +46,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -56,6 +58,9 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 interface AnimeRepository {
+
+    /** 事务成功后才发送已有条目的进度变化。新增、元数据更新不触发首页定位。 */
+    val progressChanges: Flow<Anime>
 
     fun getAllAnimes(): Flow<List<Anime>>
 
@@ -311,6 +316,11 @@ class AnimeRepositoryImpl(
         private var reassignSeriesKeysJob: Job? = null
     }
 
+    private val progressEvents = MutableSharedFlow<Anime>(
+        extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    override val progressChanges: Flow<Anime> = progressEvents
+
     override fun getAllAnimes(): Flow<List<Anime>> {
         if (BuildConfig.DEBUG) Log.d(TAG, "getAllAnimes: Getting all animes from DAO")
         return animeDao.getAllAnimes()
@@ -413,7 +423,11 @@ class AnimeRepositoryImpl(
     private suspend fun notifyBatchUpdates(animes: List<Anime>, oldAnimes: List<Anime?>) {
         var completedCount = 0
         var seriesMatchChanged = false
-        for ((old, anime) in oldAnimes.zip(animes)) {
+        var progressTarget: Anime? = null
+        for (index in animes.indices) {
+            val old = oldAnimes[index]
+            val anime = animes[index]
+            progressTarget = selectProgressTarget(progressTarget, old, anime)
             // 检测状态变为已看完时记录完结统计
             if (old != null && old.status != AnimeStatus.COMPLETED && anime.status == AnimeStatus.COMPLETED) {
                 completedCount++
@@ -423,6 +437,7 @@ class AnimeRepositoryImpl(
                 seriesMatchChanged = true
             }
         }
+        progressTarget?.let(progressEvents::tryEmit)
         if (completedCount > 0) {
             val usageStats = com.aiexile.animetrack.di.AppContainer.getUsageStatsRepository()
             repeat(completedCount) { usageStats.incrementCompletedAnime() }
@@ -1225,4 +1240,11 @@ class AnimeRepositoryImpl(
     override fun triggerPullSubscriptionsFromServer() {
         subscriptionSyncService.triggerPullSubscriptionsFromServer()
     }
+}
+
+/** 原列表按 id 降序，批量更新只定位其中第一个，避免连续跳转。 */
+internal fun selectProgressTarget(current: Anime?, old: Anime?, updated: Anime): Anime? = when {
+    old == null || old.lastProgressAt == updated.lastProgressAt -> current
+    current == null || updated.id > current.id -> updated
+    else -> current
 }

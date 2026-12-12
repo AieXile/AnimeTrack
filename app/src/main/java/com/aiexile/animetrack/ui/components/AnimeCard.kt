@@ -51,10 +51,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -66,17 +64,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.aiexile.animetrack.R
 import com.aiexile.animetrack.model.Anime
 import com.aiexile.animetrack.model.AnimeStatus
 import com.aiexile.animetrack.ui.theme.LocalCardInfoFields
 import com.aiexile.animetrack.ui.theme.LocalCardCoverFullyRounded
-import com.aiexile.animetrack.util.coverMemoryCacheKey
 import com.aiexile.animetrack.util.isUnaired
-import com.aiexile.animetrack.util.resolveCoverModel
 
 private val CardCornerRadius = 16.dp
 private val CoverAspectRatio = 2f / 3f
@@ -491,7 +484,7 @@ private fun AnimeCoverWithStatus(
             detailSide = false,
             homeFlight = homeCoverFlight,
             animationActive = {
-                sharedTransitionScope!!.isTransitionActive && coverContentState!!.isMatchFound
+                coverContentState!!.isMatchFound && sharedTransitionScope!!.isTransitionActive
             }
         )
         else -> CoverTopShape
@@ -517,30 +510,7 @@ private fun AnimeCoverWithStatus(
                 }
             )
     ) {
-        // 先解析封面模型：空串脏数据/本地文件缺失均解析为 null，走占位图分支
-        val resolvedModel = remember(coverUrl) { resolveCoverModel(coverUrl) }
-        if (resolvedModel != null) {
-            val context = LocalContext.current
-            val request = remember(coverUrl) {
-                ImageRequest.Builder(context)
-                    .data(resolvedModel)
-                    .memoryCacheKey(coverMemoryCacheKey(coverUrl))
-                    .build()
-            }
-            AsyncImage(
-                model = request,
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(imageClip)
-            )
-        } else {
-            EmptyCoverPlaceholder(
-                modifier = imageClip,
-                shape = RectangleShape
-            )
-        }
+        AnimeCardCover(coverUrl, title, imageClip)
 
         // 置顶/收藏小角标：没有详情页对应落点，随封面共享元素一起飞行
         CoverCornerBadges(

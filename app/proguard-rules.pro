@@ -34,20 +34,14 @@
 
 
 # =============================================================================
-# 1. 安全网：保留整个应用包（含接口、字段、方法的泛型 Signature）
-# -----------------------------------------------------------------------------
-# 之前 R8 开启后出现两类问题：
-#   1) PlayerRepository 启动崩溃（TypeToken<Map<String, Long>> 签名被剥离）
-#   2) 搜索番剧报 "Class cannot be cast to ParameterizedType"
-#      （Retrofit 接口 suspend 方法的 Continuation<T> 签名被剥离，
-#       Gson 模型字段 List<T> 的签名被剥离）
-# 全量保留 com.aiexile.animetrack 包后，R8 仍会执行 shrinking（移除未使用
-# 依赖库代码）与 optimization（依赖库层面的优化），APK 体积仍小于不开启 R8。
+# 1. 保留持久化和网络反射边界，UI、业务逻辑仍可裁剪、优化与重命名。
+# 历史故障：PlayerRepository 的 TypeToken、Retrofit suspend 的 Continuation<T> 泛型丢失。
+# 既有 DataStore / 备份 JSON 还依赖未标注 SerializedName 的字段原名。
 # =============================================================================
--keep class com.aiexile.animetrack.** { *; }
--keepclassmembers class com.aiexile.animetrack.** { *; }
--keep interface com.aiexile.animetrack.** { *; }
-
+-keep class com.aiexile.animetrack.data.** { *; }
+-keep,allowoptimization,allowobfuscation interface kotlin.coroutines.Continuation
+-keep class io.github.peerless2012.ass.** { *; }
+-keep class xcrash.** { *; }
 
 # =============================================================================
 # 2. BuildConfig（构建期生成的常量类，运行时反射访问）
@@ -427,7 +421,7 @@
 #   - 编译期出现 "Expected stack map table" 警告：原因是这些预混淆 AAR
 #     的字节码被 R8 二次优化时与原 stack map 不一致。
 # 解决方案：
-#   1) 对所有 SDK 包执行 -dontoptimize，关闭 R8 的优化阶段（仍保留 shrinking）
+#   1) 通过下方 -keep 限制厂商 SDK 的优化范围，避免全局禁用 R8 优化。
 #   2) 对所有 SDK 包执行 -dontwarn，抑制缺失类告警
 #   3) 保留所有 SDK 类与成员，避免反射调用失败
 # =============================================================================
@@ -459,10 +453,6 @@
 -keep class com.coloros.** { *; }             # ColorOS（OPPO 子品牌）
 -keep class com.coloros.**$* { *; }
 
-# ★ 关键：抑制 "Expected stack map table" 警告
-# 对所有预混淆的厂商 SDK 关闭 R8 优化阶段（仍保留代码 shrinking）。
-# 关闭 optimize 后，stack map table 不会被重新计算，警告即消失。
--dontoptimize
 # 抑制 SDK 引用的、但 classpath 上缺失的类的告警
 -dontwarn cn.jpush.**
 -dontwarn cn.jcore.**

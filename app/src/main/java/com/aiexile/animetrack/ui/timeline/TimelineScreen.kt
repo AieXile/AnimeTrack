@@ -100,26 +100,16 @@ fun TimelineScreen(
     val hasWatchingSection = watchingAnimeList.isNotEmpty()
     val hasTimelineData = timelineData.isNotEmpty()
 
-    LaunchedEffect(Unit) {
-        snapshotFlow { listState.firstVisibleItemIndex }
+    // 两种定位手势与滚动高亮必须按同一份槽位偏移换算。
+    val firstMonth = firstTimelineMonthSlot(watchingAnimeList.size)
+    LaunchedEffect(listState, firstMonth, timelineData.size) {
+        snapshotFlow { listState.firstVisibleItemIndex - firstMonth }
             .debounce(50)
-            .collect { firstVisibleIndex ->
-                // 程序化滚动进行中:高亮已由点击/拖动立即设置,跳过中间状态的被动更新
-                if (isProgrammaticScroll) return@collect
-                // 直接读取 watchingAnimeList.isNotEmpty() 而非局部变量 hasWatchingSection，
-                // 因为 LaunchedEffect(Unit) 仅在首次组合时启动一次,捕获的 Boolean 局部变量会是陈旧值；
-                // 而 watchingAnimeList 是 collectAsState 的 State 代理,每次访问读取最新值。
-                val actualIndex = if (watchingAnimeList.isNotEmpty()) {
-                    firstVisibleIndex - 1
-                } else {
-                    firstVisibleIndex
-                }
-                if (actualIndex >= 0 && actualIndex < timelineData.size) {
-                    selectedIndex = actualIndex
-                }
+            .collect { month ->
+                if (!isProgrammaticScroll && month in timelineData.indices) selectedIndex = month
             }
     }
-    
+
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -182,7 +172,7 @@ fun TimelineScreen(
                         isProgrammaticScroll = true
                         scope.launch {
                             try {
-                                val targetIndex = if (hasWatchingSection) index + 1 else index
+                                val targetIndex = firstMonth + index
                                 listState.animateScrollToItem(targetIndex)
                             } finally {
                                 isProgrammaticScroll = false
@@ -193,7 +183,7 @@ fun TimelineScreen(
                         // 拖动定位:立即高亮 + 瞬时滚动(无动画),高频调用时新滚动自动取消旧滚动
                         selectedIndex = index
                         scope.launch {
-                            val targetIndex = if (hasWatchingSection) index + 1 else index
+                            val targetIndex = firstMonth + index
                             listState.scrollToItem(targetIndex)
                         }
                     },
@@ -255,13 +245,23 @@ private fun TimelineList(
         contentPadding = PaddingValues(bottom = 100.dp)
     ) {
         if (watchingAnimeList.isNotEmpty()) {
-            item(key = "watching_section") {
-                WatchingSection(
-                    animeList = watchingAnimeList
+            item(key = "watching_section", contentType = "watching_title") {
+                Text(
+                    text = stringResource(R.string.timeline_watching),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp)
                 )
             }
+            items(watchingAnimeList, key = { it.id }, contentType = { "watching_card" }) { anime ->
+                WatchingAnimeCard(anime)
+            }
+            item(key = "watching_end", contentType = "watching_end") {
+                Spacer(modifier = Modifier.height(16.dp))
+            }
         }
-        
+
         items(timelineData, key = { it.yearMonth }) { monthData ->
             TimelineMonthSection(
                 monthData = monthData
@@ -270,34 +270,9 @@ private fun TimelineList(
     }
 }
 
-@Composable
-private fun WatchingSection(
-    animeList: List<Anime>,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(R.string.timeline_watching),
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(vertical = 16.dp)
-        )
-        
-        // 已知性能问题: forEach 在 LazyColumn 的 item{} 内渲染多个子项,未利用懒加载特性。
-        // 未拆分为 LazyColumn.items() 的原因: 拆分会将 title/cards/spacer 分离为独立 LazyColumn item,
-        // 破坏 selectedIndex 计算逻辑(该逻辑依赖 watching section 占据恰好 1 个 item 槽位,
-        // 见 LaunchedEffect 中 firstVisibleItemIndex - 1 的映射),导致 MonthIndexer 高亮错位。
-        // 保持 forEach 以维持视觉与交互行为完全不变。
-        animeList.forEach { anime ->
-            WatchingAnimeCard(
-                anime = anime
-            )
-        }
-        
-        Spacer(modifier = Modifier.height(16.dp))
-    }
-}
+/** 非空时依次为标题、每部在看番剧、尾部留白，之后每个月仍占一个槽位。 */
+internal fun firstTimelineMonthSlot(watchingCount: Int): Int =
+    if (watchingCount == 0) 0 else watchingCount + 2
 
 @Composable
 private fun WatchingAnimeCard(

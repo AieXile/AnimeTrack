@@ -52,6 +52,9 @@ class AppScaffoldPadding(
  *
  * 页面只描述标题、返回、动作与内容，不再出现 `rememberLayerBackdrop` /
  * 条件 `padding` / 条件 `contentPadding` / 各自手写滚动补偿的样板。
+ *
+ * [shareGlassContent] 在转场期间让液态玻璃的多次采样复用同一帧内容。
+ * 默认不增加图层，避免给已合成的 Pager 子页再分配一层。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,6 +70,7 @@ fun AppScaffold(
     topBarModifier: Modifier = Modifier,
     scrollBehavior: TopAppBarScrollBehavior? = null,
     showTopBar: Boolean = true,
+    shareGlassContent: (() -> Boolean)? = null,
     content: @Composable (AppScaffoldPadding) -> Unit
 ) {
     val style = LocalChromeStyle.current
@@ -102,7 +106,7 @@ fun AppScaffold(
         }
         val layoutModifier = if (glass) {
             Modifier
-                .chromeSource(style, sources)
+                .chromeSource(style, sources, shareGlassContent)
                 // 页面背景必须画在采样源**之内**（chromeSource 之后）：LayerBackdrop 只录制
                 // 其后方的绘制内容，Scaffold 自身的 containerColor 不在录制子树里，采样层
                 // 的背景区域是透明像素——玻璃浮层（顶栏/选项菜单）在这些区域画不出模糊，

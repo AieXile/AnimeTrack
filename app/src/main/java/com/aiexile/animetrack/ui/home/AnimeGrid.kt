@@ -71,9 +71,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -102,7 +104,7 @@ import com.aiexile.animetrack.ui.components.findActivityWindow
 import com.aiexile.animetrack.ui.components.launchDeletionBurst
 import com.aiexile.animetrack.ui.components.rememberAdaptiveGridColumns
 import com.aiexile.animetrack.ui.components.rememberDeletionBurstState
-import com.aiexile.animetrack.util.resolveCoverModel
+import com.aiexile.animetrack.ui.components.AnimeCardCover
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import sh.calvin.reorderable.ReorderableItem
@@ -371,15 +373,8 @@ internal fun AnimeGrid(
         )
     ) { mutableStateOf(emptySet()) }
 
-    // 堆叠卡在窗口中的位置（key=series.stableKey），作为展开卡片的平移起点
-    // 使用普通 HashMap 而非 mutableStateMapOf：写入不触发重组（避免滚动时持续写入引发重组），
-    // 读取处用 remember 缓存，保证 ExpandedSeriesCard 拿到 Series 渲染时最后一次布局位置。
+    // 只在展开瞬间保存起点。删除位置由当前卡片在点击时读取，不缓存全列表的矩形。
     val seriesPositionMap = remember { HashMap<String, Offset>() }
-
-    // 删除消散特效：卡片位置表（root 坐标系用于绘制、window 坐标系用于 PixelCopy 截图）+ burst 状态。
-    // 与 seriesPositionMap 同模式用普通 HashMap，滚动期持续写入不触发重组；
-    // 删除触发时取出对应 bounds 后即移除条目。
-    val cardBoundsMap = remember { HashMap<Int, CardPixelBounds>() }
     val deletionBurstState = rememberDeletionBurstState()
 
     // 消散中的卡片 id：特效播放期间隐藏原卡片（粒子层接管显示），数据延迟删除、布局占位不变
@@ -392,8 +387,10 @@ internal fun AnimeGrid(
 
     // 统一删除入口：先清选中隐藏按钮 → 截图卡片像素触发消散特效 →
     // 原位消散大半后（launchDeletionBurst 内部延迟）再执行真正的删除与补位
-    val handleAnimeDelete: (Anime) -> Unit = { anime ->
-        val bounds = cardBoundsMap.remove(anime.id)
+    val handleAnimeDelete: (Anime, LayoutCoordinates?) -> Unit = { anime, coordinates ->
+        val bounds = coordinates?.takeIf { it.isAttached }?.let {
+            CardPixelBounds(root = it.boundsInRoot(), window = it.boundsInWindow())
+        }
         if (bounds != null) {
             launchDeletionBurst(
                 state = deletionBurstState,
@@ -403,9 +400,7 @@ internal fun AnimeGrid(
                 onPrepare = onClearSelection,
                 onBurstStarted = { dissolvingIds.add(anime.id) }
             ) {
-                // 清选中重组期间 onGloballyPositioned 可能重新写回条目，删除时一并清掉。
                 // dissolvingIds 不在此移除：数据删除是异步的，提前移除会让卡片闪现一帧
-                cardBoundsMap.remove(anime.id)
                 onDelete(anime)
             }
         } else {
@@ -638,6 +633,8 @@ internal fun AnimeGrid(
             }}
         ) { index ->
             val item = displayList[index]
+            // 跟随 LazyGrid item 回收，持有坐标引用不订阅位置变化。
+            val coordinates = remember(item.stableKey) { CardCoordinates() }
             when (item) {
                 is AnimeListItem.Single -> {
                     val anime = item.anime
@@ -663,13 +660,7 @@ internal fun AnimeGrid(
                                 animationEnabled = true,
                                 skipAnimation = skipEnterForTransition
                             )
-                            .onGloballyPositioned { coords ->
-                                // 记录卡片位置（root 用于绘制、window 用于截图），删除时作为消散特效的爆发区域
-                                cardBoundsMap[anime.id] = CardPixelBounds(
-                                    root = coords.boundsInRoot(),
-                                    window = coords.boundsInWindow()
-                                )
-                            }
+                            .onPlaced { coordinates.value = it }
                     ) {
                         val isNew = anime.id.toLong() == state.newlyAddedAnimeId
                         val isSelected = anime.id.toLong() == state.selectedAnimeId
@@ -683,7 +674,7 @@ internal fun AnimeGrid(
                                 onLongPress = { onAnimeLongPress(anime) },
                                 isSelected = isSelected,
                                 onStatusChange = { onStatusChange(anime, it) },
-                                onDelete = { handleAnimeDelete(anime) },
+                                onDelete = { handleAnimeDelete(anime, coordinates.value) },
                                 onTogglePin = { onTogglePin(anime) },
                                 onToggleFavorite = { onToggleFavorite(anime) },
                                 sharedTransitionScope = sharedTransitionScope,
@@ -697,7 +688,7 @@ internal fun AnimeGrid(
                                 isSelected = isSelected,
                                 isHighlighted = isHighlighted,
                                 onStatusChange = { onStatusChange(anime, it) },
-                                onDelete = { handleAnimeDelete(anime) },
+                                onDelete = { handleAnimeDelete(anime, coordinates.value) },
                                 onTogglePin = { onTogglePin(anime) },
                                 onToggleFavorite = { onToggleFavorite(anime) },
                                 sharedTransitionScope = sharedTransitionScope,
@@ -726,16 +717,18 @@ internal fun AnimeGrid(
                                 skipAnimation = skipEnterForTransition,
                                 fadeLayerOutsets = StackEnterLayerOutsets
                             )
-                            .onGloballyPositioned { coords ->
-                                // 记录堆叠卡在窗口中的位置，作为展开卡片的平移起点
-                                seriesPositionMap[item.stableKey] = coords.positionInWindow()
-                            }
+                            .onPlaced { coordinates.value = it }
                     ) {
                         AnimeCardStack(
                             baseTitle = item.baseTitle,
                             animeList = item.animeList,
                             onAnimeClick = { anime -> onAnimeClick(anime) },
-                            onExpand = { expandedSeriesKeys = expandedSeriesKeys + item.stableKey },
+                            onExpand = {
+                                coordinates.value?.takeIf { it.isAttached }?.let {
+                                    seriesPositionMap[item.stableKey] = it.positionInWindow()
+                                }
+                                expandedSeriesKeys = expandedSeriesKeys + item.stableKey
+                            },
                             sharedTransitionScope = sharedTransitionScope,
                             animatedVisibilityScope = animatedVisibilityScope,
                             initialTopIndex = state.seriesStackTopIndices[item.stableKey] ?: 0,
@@ -759,6 +752,7 @@ internal fun AnimeGrid(
                     // 避免滚动回收 item 后滚回时重播动画。
                     val seriesKey = item.seriesStableKey
                     val hasAnimated = seriesKey in animatedSeriesKeys
+                    val needsOrigin = remember(seriesKey) { !hasAnimated }
                     var enterStarted by remember(seriesKey) { mutableStateOf(hasAnimated) }
                     LaunchedEffect(seriesKey) {
                         if (!enterStarted) {
@@ -767,17 +761,9 @@ internal fun AnimeGrid(
                         }
                     }
 
-                    // 记录展开卡片目标位置（首次定位后）
-                    var targetPosition by remember { mutableStateOf(Offset.Zero) }
-                    // 读取堆叠卡位置作为平移起点：用 remember 缓存，避免每次重组查 HashMap。
-                    // seriesPositionMap 已改为普通 HashMap（写入不触发重组），值在 Series 渲染期间
-                    // 由 onGloballyPositioned 持续更新，展开后 Series 被移出 displayList 即冻结。
-                    val seriesPosition = remember(item.seriesStableKey) {
-                        seriesPositionMap[item.seriesStableKey] ?: Offset.Zero
-                    }
-                    // 初始偏移：从堆叠位置出发到目标位置的位移（展开卡片需平移的距离）
-                    val initialOffsetX = seriesPosition.x - targetPosition.x
-                    val initialOffsetY = seriesPosition.y - targetPosition.y
+                    // 每个展开卡只取一次布局终点，后续滚动不会再更新动画状态。
+                    var targetPosition by remember { mutableStateOf<Offset?>(null) }
+                    val seriesPosition = remember(seriesKey) { seriesPositionMap[seriesKey] }
                     // 多季按 seasonIndex 微调起点（底层季从更深处抽出），偏移量小
                     val seasonDepthPx = with(LocalDensity.current) { (4.dp * item.seasonIndex).toPx() }
 
@@ -805,21 +791,23 @@ internal fun AnimeGrid(
                                 // 消散特效接管显示期间隐藏原卡片，避免与粉尘叠加
                                 alpha = if (anime.id in dissolvingIds) 0f else 1f
                             }
-                            .onGloballyPositioned { coords ->
-                                targetPosition = coords.positionInWindow()
-                                // 记录卡片位置（root 用于绘制、window 用于截图），删除时作为消散特效的爆发区域
-                                cardBoundsMap[anime.id] = CardPixelBounds(
-                                    root = coords.boundsInRoot(),
-                                    window = coords.boundsInWindow()
-                                )
-                            }
+                            .onPlaced { coordinates.value = it }
+                            .then(
+                                if (needsOrigin && targetPosition == null) {
+                                    Modifier.onGloballyPositioned { targetPosition = it.positionInWindow() }
+                                } else Modifier
+                            )
                             .graphicsLayer {
+                                val target = targetPosition
+                                val offset = if (seriesPosition != null && target != null) {
+                                    seriesPosition - target
+                                } else Offset.Zero
                                 val scale = 0.9f + 0.1f * enterProgress
                                 scaleX = scale
                                 scaleY = scale
                                 // 从堆叠位置平移到目标位置（initialOffset → 0），叠加多季深度偏移
-                                translationX = (initialOffsetX - seasonDepthPx) * (1f - enterProgress)
-                                translationY = (initialOffsetY - seasonDepthPx) * (1f - enterProgress)
+                                translationX = (offset.x - seasonDepthPx) * (1f - enterProgress)
+                                translationY = (offset.y - seasonDepthPx) * (1f - enterProgress)
                                 alpha = enterProgress
                             }
                     ) {
@@ -829,12 +817,13 @@ internal fun AnimeGrid(
                                 onHighlightComplete = onHighlightComplete,
                                 onClick = { onAnimeClick(anime) },
                                 onLongPress = {
+                                    seriesPositionMap.remove(item.seriesStableKey)
                                     expandedSeriesKeys = expandedSeriesKeys - item.seriesStableKey
                                     animatedSeriesKeys = animatedSeriesKeys - item.seriesStableKey
                                 },
                                 isSelected = false,
                                 onStatusChange = { onStatusChange(anime, it) },
-                                onDelete = { handleAnimeDelete(anime) },
+                                onDelete = { handleAnimeDelete(anime, coordinates.value) },
                                 onTogglePin = { onTogglePin(anime) },
                                 onToggleFavorite = { onToggleFavorite(anime) },
                                 sharedTransitionScope = sharedTransitionScope,
@@ -845,12 +834,13 @@ internal fun AnimeGrid(
                                 anime = anime,
                                 onClick = { onAnimeClick(anime) },
                                 onLongPress = {
+                                    seriesPositionMap.remove(item.seriesStableKey)
                                     expandedSeriesKeys = expandedSeriesKeys - item.seriesStableKey
                                     animatedSeriesKeys = animatedSeriesKeys - item.seriesStableKey
                                 },
                                 isHighlighted = isHighlighted,
                                 onStatusChange = { onStatusChange(anime, it) },
-                                onDelete = { handleAnimeDelete(anime) },
+                                onDelete = { handleAnimeDelete(anime, coordinates.value) },
                                 onTogglePin = { onTogglePin(anime) },
                                 onToggleFavorite = { onToggleFavorite(anime) },
                                 sharedTransitionScope = sharedTransitionScope,
@@ -1165,16 +1155,11 @@ private fun SortEditCard(
                     .fillMaxWidth()
                     .aspectRatio(2f / 3f)
             ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
-                        .data(resolveCoverModel(anime.coverUrl))
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = anime.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(SquircleShape(12.dp))
+                AnimeCardCover(
+                    coverUrl = anime.coverUrl,
+                    title = anime.title,
+                    modifier = Modifier.clip(SquircleShape(12.dp)),
+                    crossfade = true
                 )
 
                 // 置顶角标：与正常模式「置顶固定最前」语义呼应
@@ -1227,4 +1212,8 @@ private fun SortEditCard(
             )
         }
     }
+}
+
+private class CardCoordinates {
+    var value: LayoutCoordinates? = null
 }
