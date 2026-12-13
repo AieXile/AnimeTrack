@@ -8,9 +8,13 @@ import androidx.compose.ui.unit.Density
 import kotlin.math.abs
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
+import com.aiexile.animetrack.ui.navigation.enterTransition
+import com.aiexile.animetrack.ui.navigation.exitTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
@@ -194,8 +198,8 @@ class SettingsOrganizationTest {
                     }
                     NavHost(
                         nav, startDestination = Routes.MAIN,
-                        enterTransition = { fadeIn(tween(SettingsTileTransitionMillis)) },
-                        exitTransition = { fadeOut(tween(SettingsTileTransitionMillis)) }
+                        enterTransition = { enterTransition() },
+                        exitTransition = { exitTransition() }
                     ) {
                         composable(Routes.MAIN) { entry ->
                             val source = remember(entry, this) { SettingsTileTransitionSource(shared, this, entry) }
@@ -213,7 +217,7 @@ class SettingsOrganizationTest {
                             SettingsTilePage(entry, nav.previousBackStackEntry, shared, this) {
                                 val isEntering = LocalTileEntering.current
                                 SideEffect { entering = isEntering }
-                                Box(Modifier.fillMaxSize()) { Text("Account destination") }
+                                Box(Modifier.fillMaxSize().background(Color.Red)) { Text("Account destination") }
                             }
                         }
                     }
@@ -224,6 +228,13 @@ class SettingsOrganizationTest {
         tapSettingsTitleFiveTimes()
         val account = compose.onAllNodesWithText(text(R.string.settings_section_account_sync)).onLast()
         account.assertIsDisplayed()
+        val anchorY = account.fetchSemanticsNode().boundsInRoot.center.y.toInt()
+        fun assertOpaquePartialPage() {
+            val frame = compose.onRoot().captureToImage().toPixelMap()
+            // 卡片内部应完全覆盖首页，轮廓外仍显示设置页，不能整屏叠色。
+            assertEquals(Color.Red, frame[frame.width / 2, anchorY])
+            assertTrue(frame[frame.width / 2, frame.height * 95 / 100] != Color.Red)
+        }
         compose.mainClock.autoAdvance = false
         account.performClick()
         compose.mainClock.advanceTimeBy(112)
@@ -231,13 +242,19 @@ class SettingsOrganizationTest {
             assertTrue(isSharedTransitionActive())
             assertTrue(entering())
         }
+        assertOpaquePartialPage()
         compose.mainClock.autoAdvance = true
         compose.onNodeWithText("Account destination").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
         compose.runOnIdle {
             assertTrue(!entering())
             assertTrue(!isSharedTransitionActive())
             assertTrue(goBack())
         }
+        compose.mainClock.advanceTimeBy(144)
+        compose.runOnIdle { assertTrue(isSharedTransitionActive()) }
+        assertOpaquePartialPage()
+        compose.mainClock.autoAdvance = true
         compose.onAllNodesWithText(text(R.string.settings_section_account_sync)).onLast().assertIsDisplayed()
         compose.onNodeWithText("Account destination").assertDoesNotExist()
     }

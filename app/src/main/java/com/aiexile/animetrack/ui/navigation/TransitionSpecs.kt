@@ -13,7 +13,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.navigation.NavBackStackEntry
 import com.aiexile.animetrack.ui.settings.SettingsTileRouteKey
-import com.aiexile.animetrack.ui.settings.SettingsTileTransitionMillis
 
 private const val ANIM_DURATION = 300
 private const val ANIM_DURATION_NO_SHARED = 200
@@ -175,7 +174,8 @@ fun AnimatedContentTransitionScope<NavBackStackEntry>.enterTransition(): EnterTr
     val toRoute = targetState.destination.route
 
     if (isSettingsTileTransition()) {
-        return fadeIn(tween(SettingsTileTransitionMillis, easing = ANIM_EASING))
+        // 由卡片的共享边界控制展开与收回，底层设置页保持不透明。
+        return EnterTransition.None
     }
 
     when (navigationPushPull()) {
@@ -246,7 +246,7 @@ fun AnimatedContentTransitionScope<NavBackStackEntry>.exitTransition(): ExitTran
     val toRoute = targetState.destination.route
 
     if (isSettingsTileTransition()) {
-        return fadeOut(tween(SettingsTileTransitionMillis, easing = ANIM_EASING))
+        return ExitTransition.None
     }
 
     when (navigationPushPull()) {
