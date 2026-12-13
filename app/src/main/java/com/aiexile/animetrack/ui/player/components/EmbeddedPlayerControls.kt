@@ -18,6 +18,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aiexile.animetrack.ui.player.PlaybackProgressState
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -37,7 +40,8 @@ import com.aiexile.animetrack.ui.icons.rememberAppIconPainter
 internal fun EmbeddedPlayerControls(
     state: PlayerUiState,
     visible: Boolean,
-    positionMs: Long,
+    progress: StateFlow<PlaybackProgressState>,
+    dragPositionMs: Long?,
     isSeeking: Boolean,
     onTogglePlayPause: () -> Unit,
     onToggleFullscreen: () -> Unit,
@@ -59,6 +63,8 @@ internal fun EmbeddedPlayerControls(
         enter = fadeIn(animationSpec = tween(200)),
         exit = fadeOut(animationSpec = tween(150))
     ) {
+        val sample = progress.collectAsStateWithLifecycle().value
+        val positionMs = dragPositionMs ?: sample.currentPositionMs
         Box(Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
@@ -76,14 +82,14 @@ internal fun EmbeddedPlayerControls(
                 }
                 Text(formatDuration(positionMs), color = Color.White, fontSize = 10.sp, maxLines = 1)
                 PlayerSeekBar(
-                    currentPositionMs = positionMs, durationMs = state.durationMs,
-                    bufferedPositionMs = state.bufferedPositionMs,
+                    currentPositionMs = positionMs, durationMs = sample.durationMs,
+                    bufferedPositionMs = sample.bufferedPositionMs,
                     onSeekToRatio = onSeekToRatio, onSeekDragStart = onSeekDragStart,
                     onSeekDrag = onSeekDrag, onSeekDragEnd = onSeekDragEnd,
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     progressColor = Color.White
                 )
-                Text(formatDuration(state.durationMs), color = Color.White.copy(alpha = 0.8f),
+                Text(formatDuration(sample.durationMs), color = Color.White.copy(alpha = 0.8f),
                     fontSize = 10.sp, maxLines = 1)
                 IconButton(onClick = onToggleFullscreen) {
                     Icon(rememberAppIconPainter(AppIcon.FULLSCREEN),

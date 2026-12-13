@@ -11,6 +11,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import com.aiexile.animetrack.ui.icons.AppIcon
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.aiexile.animetrack.data.notification.NotificationHelper
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -85,9 +91,9 @@ fun UpdateNotificationScreen(
     val listState = rememberLazyListState()
     val highlightAnchors = mapOf("toggle" to 1, "time" to 2)
 
-    // 登录后从后端拉取推送设置
+    // 只在本机没有选择时继承账号设置，离线改过的开关和时间以本机为准。
     LaunchedEffect(isLoggedIn) {
-        if (isLoggedIn) {
+        if (isLoggedIn && !settingsRepository.hasReminderSelection()) {
             try {
                 val response = withContext(Dispatchers.IO) {
                     RetrofitClient.userAuthApi.getPushSettings()
@@ -95,14 +101,9 @@ fun UpdateNotificationScreen(
                 if (response.success && response.settings != null) {
                     val settings = response.settings
                     val beijingHour = TimeZoneHelper.utcHourToBeijing(settings.preferredHour)
-                    withContext(Dispatchers.Main) {
-                        settingsRepository.setUpdateNotificationEnabled(settings.dailyPushEnabled)
-                        settingsRepository.setUpdateNotificationHour(beijingHour)
-                        settingsRepository.setUpdateNotificationMinute(settings.preferredMinute)
-                    }
-                    if (settings.dailyPushEnabled) {
-                        UpdateNotificationManager.scheduleDailyNotification(context, beijingHour, settings.preferredMinute)
-                    }
+                    UpdateNotificationManager.configure(
+                        context, settings.dailyPushEnabled, beijingHour, settings.preferredMinute, fromCloud = true
+                    )
                 }
             } catch (e: Exception) {
                 // 拉取失败时页面停留在本地设置：留痕以区分「服务端没存」与「本地没拉下来」
@@ -140,6 +141,11 @@ fun UpdateNotificationScreen(
         }
     }
 
+    fun saveReminder(active: Boolean, h: Int, m: Int) {
+        UpdateNotificationManager.configure(context, active, h, m)
+        syncPushSettingsToServer(active, active, h, m)
+    }
+
     // 自定义时间选择器
     if (showTimePicker) {
         val timePickerState = rememberTimePickerState(
@@ -163,14 +169,7 @@ fun UpdateNotificationScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        scope.launch {
-                            settingsRepository.setUpdateNotificationHour(timePickerState.hour)
-                            settingsRepository.setUpdateNotificationMinute(timePickerState.minute)
-                            UpdateNotificationManager.scheduleDailyNotification(
-                                context, timePickerState.hour, timePickerState.minute
-                            )
-                            syncPushSettingsToServer(enabled, enabled, timePickerState.hour, timePickerState.minute)
-                        }
+                        saveReminder(enabled, timePickerState.hour, timePickerState.minute)
                         showTimePicker = false
                     }
                 ) {
@@ -187,10 +186,15 @@ fun UpdateNotificationScreen(
         )
     }
 
+    var blocked by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        blocked = !NotificationHelper.canPost(context)
+    }
+
     // Android 13+ 通知权限请求
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { _ -> }
+    ) { blocked = !NotificationHelper.canPost(context) }
 
     fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -232,18 +236,8 @@ fun UpdateNotificationScreen(
                     checked = enabled,
                     modifier = Modifier.fillMaxWidth().then(rememberHighlightModifier("toggle", highlightKey)),
                     onCheckedChange = { isChecked ->
-                        scope.launch {
-                            settingsRepository.setUpdateNotificationEnabled(isChecked)
-                            if (isChecked) {
-                                requestNotificationPermission()
-                                UpdateNotificationManager.scheduleDailyNotification(
-                                    context, hour, minute
-                                )
-                            } else {
-                                UpdateNotificationManager.cancelDailyNotification(context)
-                            }
-                            syncPushSettingsToServer(isChecked, isChecked, hour, minute)
-                        }
+                        saveReminder(isChecked, hour, minute)
+                        if (isChecked) requestNotificationPermission()
                     }
                 )
             }
@@ -277,14 +271,7 @@ fun UpdateNotificationScreen(
                                         .background(if (selected) colors.primary else colors.surface)
                                         .border(1.dp, if (selected) colors.primary else colors.outlineVariant, shape)
                                         .selectable(selected, role = Role.RadioButton) {
-                                            scope.launch {
-                                                settingsRepository.setUpdateNotificationHour(preset.hour)
-                                                settingsRepository.setUpdateNotificationMinute(preset.minute)
-                                                UpdateNotificationManager.scheduleDailyNotification(
-                                                    context, preset.hour, preset.minute
-                                                )
-                                                syncPushSettingsToServer(enabled, enabled, preset.hour, preset.minute)
-                                            }
+                                            saveReminder(enabled, preset.hour, preset.minute)
                                         }
                                         .heightIn(min = 48.dp).padding(8.dp),
                                     style = MaterialTheme.typography.labelMedium,
@@ -301,6 +288,31 @@ fun UpdateNotificationScreen(
                             },
                             icon = AppIcon.CALENDAR_CLOCK,
                             onClick = { showTimePicker = true }
+                        )
+                    }
+                }
+                if (blocked) {
+                    item {
+                        SettingsActionCard(
+                            title = stringResource(R.string.update_notif_blocked),
+                            description = stringResource(R.string.update_notif_open_settings),
+                            icon = AppIcon.NOTIFICATIONS,
+                            onClick = {
+                                val appEnabled = androidx.core.app.NotificationManagerCompat
+                                    .from(context).areNotificationsEnabled()
+                                val action = if (appEnabled) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+                                    else Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                                val settings = Intent(action).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    if (appEnabled) putExtra(Settings.EXTRA_CHANNEL_ID, NotificationHelper.CHANNEL_ID)
+                                }
+                                runCatching { context.startActivity(settings) }.recoverCatching {
+                                    context.startActivity(Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", context.packageName, null)
+                                    ))
+                                }.onFailure { AppLogManager.w("Notification", "无法打开系统通知设置", it) }
+                            }
                         )
                     }
                 }

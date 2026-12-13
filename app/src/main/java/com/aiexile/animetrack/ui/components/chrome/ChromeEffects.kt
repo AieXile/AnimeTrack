@@ -30,6 +30,9 @@ class ChromeSources(
     val hazeState: HazeState?
 )
 
+/** 仅在设置卡片展开时，延后玻璃预览和顶栏实时采样。 */
+internal val LocalTileEntering = staticCompositionLocalOf<() -> Boolean> { { false } }
+
 /**
  * 创建当前档位需要的采样源。
  *

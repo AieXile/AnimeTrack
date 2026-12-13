@@ -25,8 +25,8 @@ class UsageStatsViewModel(
     private val sessionStartTime: () -> Long
 ) : ViewModel() {
 
-    val totalAnimeCount: StateFlow<Int> = animeRepository.getAllAnimes()
-        .map { it.size }
+    val totalAnimeCount: StateFlow<Int> = animeRepository.getStatusCounts()
+        .map { counts -> counts.sumOf { it.count } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     fun stats(period: StatsPeriod): Flow<UsageStats> = statsRepository.getStats(period)

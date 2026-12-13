@@ -237,6 +237,39 @@ object SeriesMatcher {
         }
     }
 
+    /** 顺序及系列归属不变时只替换变动卡片，保留其余堆叠和成员列表。 */
+    internal class GroupCache {
+        private var input = emptyList<Anime>()
+        private var output = emptyList<AnimeListItem>()
+
+        fun group(rows: List<Anime>): List<AnimeListItem> {
+            val result = patch(rows) ?: groupAnimeList(rows)
+            input = rows
+            output = result
+            return result
+        }
+
+        private fun patch(rows: List<Anime>): List<AnimeListItem>? {
+            if (input.size != rows.size) return null
+            val changes = mutableMapOf<Int, Anime>()
+            for (i in rows.indices) {
+                val old = input[i]
+                val row = rows[i]
+                if (old.id != row.id || old.seriesKey != row.seriesKey) return null
+                if (old != row) changes[row.id] = row
+            }
+            if (changes.isEmpty()) return output
+            return output.map { item ->
+                when (item) {
+                    is AnimeListItem.Single -> changes[item.anime.id]?.let { AnimeListItem.Single(it) } ?: item
+                    is AnimeListItem.Series -> if (item.animeList.none { it.id in changes }) item
+                        else item.copy(animeList = item.animeList.map { changes[it.id] ?: it })
+                    is AnimeListItem.ExpandedSeriesCard -> error("展开由网格负责")
+                }
+            }
+        }
+    }
+
     private data class StackTitle(val key: String, val order: Int)
 
     // JOJO 的主线、分段和旧版改编可能使用副标题，甚至被标为「不同世界观」。

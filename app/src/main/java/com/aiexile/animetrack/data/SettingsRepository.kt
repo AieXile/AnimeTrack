@@ -1,6 +1,7 @@
 package com.aiexile.animetrack.data
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -24,7 +25,11 @@ import com.aiexile.animetrack.data.NavigationStyle
 import com.aiexile.animetrack.data.font.DeviceFontFamily
 import com.aiexile.animetrack.data.font.DeviceFontSelection
 import com.aiexile.animetrack.data.font.FontNameReader
+import com.aiexile.animetrack.domain.DailyUpdateReminder
 import com.aiexile.animetrack.domain.externalplayer.ExternalPlayMode
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.Locale
 import com.aiexile.animetrack.ui.theme.ThemePreset
 import com.aiexile.animetrack.ui.theme.isMonetColorSupported
 import com.aiexile.animetrack.ui.icons.IconPack
@@ -193,6 +198,8 @@ class SettingsRepository(private val context: Context) {
         private val UPDATE_NOTIFICATION_ENABLED_KEY = booleanPreferencesKey("update_notification_enabled")
         private val UPDATE_NOTIFICATION_HOUR_KEY = intPreferencesKey("update_notification_hour")
         private val UPDATE_NOTIFICATION_MINUTE_KEY = intPreferencesKey("update_notification_minute")
+        private val UPDATE_NOTIFICATION_SKIP_DAY = longPreferencesKey("update_notification_skip_day")
+        private val UPDATE_NOTIFICATION_SENT_DATES = stringSetPreferencesKey("update_notification_sent_dates")
         private val UPDATE_NOTIFICATION_VISIBLE_KEY = booleanPreferencesKey("update_notification_visible")
 
         private val DETAIL_PLAY_ENTRY_VISIBLE_KEY = booleanPreferencesKey("external_player_entry_visible")
@@ -1126,22 +1133,52 @@ class SettingsRepository(private val context: Context) {
 
     val updateNotificationEnabled: Flow<Boolean> = preferenceFlow(UPDATE_NOTIFICATION_ENABLED_KEY, false)
 
-    suspend fun setUpdateNotificationEnabled(enabled: Boolean) {
-        AppLogManager.i(TAG, "每日更新通知开关: $enabled")
-        setPreference(UPDATE_NOTIFICATION_ENABLED_KEY, enabled)
-    }
-
-    /** 每日更新通知开关的内存缓存值（导出诊断快照时同步读取） */
     fun cachedUpdateNotificationEnabled(): Boolean =
         cachedOrDefault(UPDATE_NOTIFICATION_ENABLED_KEY, DEFAULT_UPDATE_NOTIFICATION_ENABLED)
 
     val updateNotificationHour: Flow<Int> = preferenceFlow(UPDATE_NOTIFICATION_HOUR_KEY, 9)
-
-    suspend fun setUpdateNotificationHour(hour: Int) = setPreference(UPDATE_NOTIFICATION_HOUR_KEY, hour)
-
     val updateNotificationMinute: Flow<Int> = preferenceFlow(UPDATE_NOTIFICATION_MINUTE_KEY, 0)
 
-    suspend fun setUpdateNotificationMinute(minute: Int) = setPreference(UPDATE_NOTIFICATION_MINUTE_KEY, minute)
+    /** 一次读取开关、时分和投递历史，后台冷启动也不依赖可能未就绪的缓存。 */
+    internal suspend fun dailyReminder(): DailyUpdateReminder {
+        val prefs = context.dataStore.data.first()
+        return DailyUpdateReminder(
+            enabled = prefs[UPDATE_NOTIFICATION_ENABLED_KEY] ?: false,
+            time = LocalTime.of(
+                prefs[UPDATE_NOTIFICATION_HOUR_KEY]?.takeIf { it in 0..23 } ?: 9,
+                prefs[UPDATE_NOTIFICATION_MINUTE_KEY]?.takeIf { it in 0..59 } ?: 0
+            ),
+            skipDate = prefs[UPDATE_NOTIFICATION_SKIP_DAY]?.let(LocalDate::ofEpochDay),
+            sentDates = prefs[UPDATE_NOTIFICATION_SENT_DATES].orEmpty()
+        )
+    }
+
+    internal suspend fun hasReminderSelection() =
+        context.dataStore.data.first().contains(UPDATE_NOTIFICATION_ENABLED_KEY)
+
+    internal suspend fun saveDailyReminder(value: DailyUpdateReminder) {
+        context.dataStore.edit { prefs ->
+            prefs[UPDATE_NOTIFICATION_ENABLED_KEY] = value.enabled
+            prefs[UPDATE_NOTIFICATION_HOUR_KEY] = value.time.hour
+            prefs[UPDATE_NOTIFICATION_MINUTE_KEY] = value.time.minute
+            prefs[UPDATE_NOTIFICATION_SENT_DATES] = value.sentDates
+            if (value.skipDate != null) prefs[UPDATE_NOTIFICATION_SKIP_DAY] = value.skipDate.toEpochDay()
+            else prefs.remove(UPDATE_NOTIFICATION_SKIP_DAY)
+        }
+        prefCache[UPDATE_NOTIFICATION_ENABLED_KEY] = value.enabled
+        prefCache[UPDATE_NOTIFICATION_HOUR_KEY] = value.time.hour
+        prefCache[UPDATE_NOTIFICATION_MINUTE_KEY] = value.time.minute
+    }
+
+    internal suspend fun recordReminderSent(date: LocalDate) {
+        context.dataStore.edit { prefs ->
+            // 保留最近几天，跨时区回拨或手动改时间也不重复提醒。
+            val dates = prefs[UPDATE_NOTIFICATION_SENT_DATES].orEmpty()
+            prefs[UPDATE_NOTIFICATION_SENT_DATES] = dates.filterTo(mutableSetOf()) {
+                it >= date.minusDays(7).toString() && it <= date.plusDays(7).toString()
+            } + date.toString()
+        }
+    }
 
     /** 详情页是否显示播放按钮，沿用原有外部播放开关的存储键。 */
     val detailPlayEntryVisible: Flow<Boolean> = preferenceFlow(DETAIL_PLAY_ENTRY_VISIBLE_KEY, false)
@@ -1322,6 +1359,11 @@ class SettingsRepository(private val context: Context) {
     suspend fun setPlayerDefaultVideoScale(scale: Int) =
         setPreference(PLAYER_DEFAULT_VIDEO_SCALE_KEY, scale.coerceIn(0, 2))
 
+    internal suspend fun awaitPlayerPreferences() = preferenceLoadJob.join()
+
+    internal fun cachedHardwareAcceleration() = cachedOrDefault(PLAYER_HARDWARE_ACCELERATION_KEY, true)
+    internal fun cachedAutoPlayNext() = cachedOrDefault(PLAYER_AUTO_PLAY_NEXT_KEY, true)
+
     val playerHardwareAcceleration: Flow<Boolean> = preferenceFlow(PLAYER_HARDWARE_ACCELERATION_KEY, true)
 
     suspend fun setPlayerHardwareAcceleration(enabled: Boolean) = setPreference(PLAYER_HARDWARE_ACCELERATION_KEY, enabled)
@@ -1442,12 +1484,20 @@ class SettingsRepository(private val context: Context) {
     }
 
     /**
-     * 同步读取语言设置，仅用于 attachBaseContext（无法使用 suspend）。
+     * 同步读取语言设置，供 Activity、组件和后台通知使用。
      * 从 SharedPreferences 镜像同步读取，即使冷启动早期 DataStore 尚未读完也能返回正确值。
      */
     fun getAppLanguageBlocking(): String {
         return localePrefs.getString(APP_LANGUAGE_PREF, AppLanguage.SIMPLIFIED_CHINESE.name)
             ?: AppLanguage.SIMPLIFIED_CHINESE.name
+    }
+
+    fun localizedContext(base: Context): Context {
+        val name = getAppLanguageBlocking()
+        val language = AppLanguage.entries.firstOrNull { it.name == name } ?: AppLanguage.SIMPLIFIED_CHINESE
+        val config = Configuration(base.resources.configuration)
+        config.setLocale(Locale.forLanguageTag(language.code))
+        return base.createConfigurationContext(config)
     }
 
     // ========== 活跃上报 ==========

@@ -65,4 +65,25 @@ class LocalMediaMatcherTest {
 
         assertEquals(2, result.anime?.id)
     }
+
+    @Test
+    fun indexedMatchesPreserveAmbiguityAliasesAndSeasonEvidence() {
+        val items = listOf(
+            MediaTitleCandidate(1, listOf("作品", "Alias"), 2024, 1, false),
+            MediaTitleCandidate(2, listOf("作品 第二季"), 2025, 2, false, listOf("作品")),
+            MediaTitleCandidate(3, listOf("作品"), 2020, 1, false),
+            MediaTitleCandidate(4, listOf("作品"), 2024, null, true)
+        )
+        val index = LocalCandidateIndex(items)
+        for (year in listOf(null, 2020, 2024, 2025)) {
+            for (season in listOf(null, 1, 2)) {
+                for (title in listOf("作品", "作品 第二季", "alias", "其他")) {
+                    for (movie in listOf(false, true)) {
+                        val evidence = MediaTitleEvidence(listOf(title), "作品", season, year, movie)
+                        assertEquals(LocalMediaMatcher.candidates(evidence, items).singleOrNull(), index.unique(evidence))
+                    }
+                }
+            }
+        }
+    }
 }

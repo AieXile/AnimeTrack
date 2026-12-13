@@ -269,9 +269,15 @@
     <string name="update_notif_title">更新通知</string>
     <string name="update_notif_select_time">选择通知时间</string>
     <string name="update_notif_anime_update">番剧更新通知</string>
-    <string name="update_notif_anime_update_desc">每天推送今日更新番剧提醒</string>
+    <string name="update_notif_anime_update_desc">每天提醒今天有更新的番剧</string>
+    <string name="update_notif_today">今日番剧更新</string>
+    <string name="update_notif_single">今天《%1$s》更新</string>
+    <string name="update_notif_multiple">今天有 %1$d 部番剧更新：%2$s</string>
+    <string name="update_notif_separator">、</string>
     <string name="update_notif_time">通知时间</string>
-    <string name="update_notif_time_desc">每天在设定时间推送番剧更新通知</string>
+    <string name="update_notif_time_desc">按手机当地时间提醒。系统省电时可能延迟，当天漏发会在打开应用时补发。</string>
+    <string name="update_notif_blocked">系统已关闭更新通知</string>
+    <string name="update_notif_open_settings">点此开启通知权限或番剧更新通知渠道</string>
     <string name="update_notif_custom_time">自定义时间</string>
     <string name="update_notif_custom_time_format">自定义 %1$02d:%2$02d</string>
     <string name="update_notif_morning_9">早上 9:00</string>

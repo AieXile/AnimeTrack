@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.aiexile.animetrack.di.AppContainer
 import com.aiexile.animetrack.model.Anime
-import com.aiexile.animetrack.model.AnimeStatus
+import androidx.room.withTransaction
 import com.aiexile.animetrack.util.getCurrentWeekday
 import com.aiexile.animetrack.util.isUnaired
 
@@ -31,34 +31,17 @@ object WidgetDataProvider {
 
     suspend fun loadWatching(): List<Anime> {
         val dao = AppContainer.getAnimeDatabase().animeDao()
-        return dao.getAllAnimesList()
-            .filter { it.status == AnimeStatus.WATCHING }
-            .sortedWith(
-                compareByDescending<Anime> { it.isPinned }
-                    .thenByDescending { it.hasNewUpdate }
-                    .thenByDescending { it.lastProgressAt ?: 0L }
-            )
+        return dao.watchingForWidget()
     }
 
     suspend fun loadStats(): WidgetStats {
-        val all = AppContainer.getAnimeDatabase().animeDao().getAllAnimesList()
-        val today = getCurrentWeekday()
-        val airingStatuses = setOf(AnimeStatus.WATCHING, AnimeStatus.PLANNED)
-        return WidgetStats(
-            watching = all.count { it.status == AnimeStatus.WATCHING },
-            todayUpdates = all.count {
-                it.airWeekday == today &&
-                    !it.isFinished &&
-                    it.status in airingStatuses &&
-                    !isUnaired(it.airDate)
-            },
-            pendingUpdates = all.count { it.hasNewUpdate },
-            completed = all.count { it.status == AnimeStatus.COMPLETED },
-            planned = all.count { it.status == AnimeStatus.PLANNED },
-            dropped = all.count { it.status == AnimeStatus.DROPPED },
-            totalWatchedEpisodes = all.sumOf { it.watchedEpisodes },
-            totalAnimes = all.size
-        )
+        val db = AppContainer.getAnimeDatabase()
+        val (totals, dates) = db.withTransaction {
+            val dao = db.animeDao()
+            dao.widgetTotals() to dao.airingDates(getCurrentWeekday())
+        }
+        // 沿用日期解析规则，兼容年月、ISO 时间戳及缺失日期。
+        return totals.copy(todayUpdates = dates.count { !isUnaired(it) })
     }
 
     /** 最近一次后台同步完成的时间（组件上「更新于」的数据来源） */

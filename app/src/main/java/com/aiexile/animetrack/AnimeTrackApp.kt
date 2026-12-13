@@ -92,13 +92,16 @@ class AnimeTrackApp : Application(), ImageLoaderFactory {
         AppLogManager.init(this)
         // 已成功安装的更新包可在下次启动清理；交给系统安装器时先保留 APK。
         appScope.launch {
+            withTimeoutOrNull(5_000) { AppContainer.firstFrameRendered.first { it } }
             val removed = UpdateApkCache.removeObsoleteApks(cacheDir, BuildConfig.VERSION_NAME)
             if (removed > 0) AppLogManager.i("UpdateApkCache", "已清理 $removed 个旧更新安装包")
         }
         // 桌面组件：存在组件实例时调度每日同步与午夜刷新（无组件为空操作），
         // 并在进程存活期间观察 Room 变化即时重绘（事件驱动优先于轮询）
-        WidgetSyncScheduler.ensureScheduled(this)
-        WidgetUpdateCoordinator.observeAnimeChanges(this)
+        appScope.launch {
+            WidgetSyncScheduler.ensureScheduled(this@AnimeTrackApp)
+            WidgetUpdateCoordinator.observeAnimeChanges(this@AnimeTrackApp)
+        }
         // 反馈日志的运行时快照：导出附件时汇总登录态/数据规模/开关状态
         AppLogManager.setDiagnosticsProvider(::buildDiagnosticsSnapshot)
         // xCrash 崩溃捕获（Java/Native/ANR tombstone）：须晚于 AppLogManager 初始化，
@@ -112,8 +115,10 @@ class AnimeTrackApp : Application(), ImageLoaderFactory {
         }
         // 隐私合规：JPush 推送与崩溃 tombstone 上报涉及设备信息收集与对外上传，
         // 已同意隐私政策的用户立即初始化；未同意用户在弹窗同意后经 onPrivacyAccepted() 补初始化
-        if (AppContainer.getSettingsRepository().isPrivacyPolicyAcceptedBlocking()) {
-            initPrivacyGatedComponents()
+        appScope.launch {
+            if (AppContainer.getSettingsRepository().isPrivacyPolicyAcceptedBlocking()) {
+                initPrivacyGatedComponents()
+            }
         }
         // SSE 踢下线事件：立即标记 token 失效（横幅由 AnimeTrackApp UI 层
         // 收集 tokenExpired/tokenKicked 显示，与被动检测链路共用同一状态）
@@ -142,6 +147,7 @@ class AnimeTrackApp : Application(), ImageLoaderFactory {
      * - 崩溃 tombstone 静默上报（含 deviceId，延迟避开启动高峰，IO 线程逐个上传）
      * 冷启动时已同意用户在 onCreate 调用；首启弹窗同意后经 [onPrivacyAccepted] 补初始化
      */
+    @Synchronized
     private fun initPrivacyGatedComponents() {
         if (privacyGatedInitialized) return
         privacyGatedInitialized = true

@@ -149,7 +149,7 @@ private fun GlassTopBar(
 
     Box(modifier = modifier.fillMaxWidth()) {
         // 模糊：羽化区间内由 20dp 渐变到 0dp（真正的强度渐变），区间上方保持满强度
-        ProgressiveBackdropBlur(
+        if (!LocalTileEntering.current()) ProgressiveBackdropBlur(
             backdrop = backdrop,
             maxBlurRadius = GlassTopBarBlurRadius,
             span = ProgressiveBlurSpan(

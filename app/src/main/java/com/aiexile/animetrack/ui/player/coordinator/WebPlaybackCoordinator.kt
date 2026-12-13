@@ -111,14 +111,12 @@ internal class WebPlaybackCoordinator(
         webPlaybackSpeed = speed
         onRecordPlayRequest(PlayRequest.WebPage(configured))
         resolvingWebRequest = configured
+        progressTracker.resetPosition(startPositionMs ?: 0L)
         publishWebQueue()
         uiState.update {
             it.copy(
                 mediaTitle = configured.title,
                 isResolvingMedia = true,
-                currentPositionMs = startPositionMs ?: 0L,
-                durationMs = 0L,
-                bufferedPositionMs = 0L,
                 isWebPlayback = true,
                 webSources = emptyList(),
                 selectedWebSource = -1

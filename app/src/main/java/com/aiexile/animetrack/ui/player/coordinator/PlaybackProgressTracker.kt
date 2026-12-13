@@ -15,7 +15,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.asStateFlow
+import com.aiexile.animetrack.ui.player.PlaybackProgressState
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -70,9 +71,15 @@ internal class PlaybackProgressTracker(
     /**
      * 独立于 viewModelScope 的持久化作用域：
      * viewModelScope 在 onCleared 前即被关闭，其内启动的保存协程不会执行；
-     * 此作用域 fire-and-forget，不手动取消，让退出时的最后一次写入自然完成。
+     * 退场时用 complete 等待子任务自然收尾，不取消最后一次写入。
      */
-    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pendingWrites = SupervisorJob()
+    private val persistScope = CoroutineScope(pendingWrites + Dispatchers.IO)
+
+    /** 停止接受新任务，保留已启动的完播与位置写入直至结束。 */
+    fun finishWrites() {
+        pendingWrites.complete()
+    }
 
     fun observeSavedProgress() {
         scope.launch {
@@ -98,7 +105,15 @@ internal class PlaybackProgressTracker(
         positionUpdateJob = null
     }
 
+    private val positionState = MutableStateFlow(PlaybackProgressState())
+    val progress = positionState.asStateFlow()
+
+    fun resetPosition(startMs: Long = 0L) {
+        positionState.value = PlaybackProgressState(currentPositionMs = startMs)
+    }
+
     fun resetSampling(initialWatchedMs: Long = 0L) {
+        resetPosition()
         watchedMs = initialWatchedMs
         lastSampledPositionMs = -1L
         lastSampledDurationMs = 0L
@@ -135,13 +150,11 @@ internal class PlaybackProgressTracker(
         lastSampledPositionMs = position
         lastSampledDurationMs = duration
 
-        uiState.update {
-            it.copy(
-                currentPositionMs = position,
-                durationMs = duration,
-                bufferedPositionMs = if (hasDuration) c.bufferedPosition else 0
-            )
-        }
+        positionState.value = PlaybackProgressState(
+            currentPositionMs = position,
+            durationMs = duration,
+            bufferedPositionMs = if (hasDuration) c.bufferedPosition else 0
+        )
     }
 
     /** 按「记住播放位置」开关读取已存进度（无记录/开关关闭返回 0） */
@@ -158,12 +171,11 @@ internal class PlaybackProgressTracker(
     }
 
     /**
-     * 按「记住播放位置」开关保存当前进度（幂等，可在暂停/播完/退出时多次调用）。
+     * 暂停、手动切集时也要判定完播，是否记忆播放位置由持久化逻辑决定。
      * 仅在 STATE_READY 后才取位置，避免 IDLE/BUFFERING 期间读到无效的 0。
      */
     fun saveCurrentPosition() {
         val mediaId = getCurrentMediaId() ?: return
-        if (!getRememberPosition()) return
         val c = getController() ?: return
         if (uiState.value.isPreparingMedia || c.currentMediaItem?.mediaId != mediaId) return
         if (c.playbackState != Player.STATE_READY) return
@@ -176,7 +188,6 @@ internal class PlaybackProgressTracker(
 
     /** 切集/退出时用最近一次采样落盘；没有有效采样则跳过 */
     fun persistSampledPosition() {
-        if (!getRememberPosition()) return
         val mediaId = getCurrentMediaId() ?: return
         val position = lastSampledPositionMs
         if (position <= 0 || lastSampledDurationMs <= 0) return
@@ -236,6 +247,7 @@ internal class PlaybackProgressTracker(
         val remember = getRememberPosition()
         // 在主线程同步读取当前队列/番剧上下文并触发单集完成，避免自动连播切集后状态被覆盖
         if (completed) notifyEpisodeCompleted(mediaId)
+        if (!remember && !completed) return
         persistScope.launch {
             try {
                 if (remember && position > 0) {

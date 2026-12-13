@@ -11,7 +11,8 @@ import com.aiexile.animetrack.model.AnimeStatus
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import com.aiexile.animetrack.util.formatDateMonthDay
 import com.aiexile.animetrack.util.formatDateYearMonth
@@ -51,12 +52,7 @@ class TimelineViewModel(
     }
     
     init {
-        val sharedAnimeList = repository.getAllAnimes()
-            .shareIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000),
-                replay = 1
-            )
+        val sharedAnimeList = repository.observeCards()
 
         watchingAnimeList = sharedAnimeList
             .map { animeList ->
@@ -64,6 +60,7 @@ class TimelineViewModel(
                 animeList.filter { it.status == AnimeStatus.WATCHING }
                     .sortedBy { !it.isPinned }
             }
+            .flowOn(Dispatchers.Default)
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000),
@@ -72,6 +69,7 @@ class TimelineViewModel(
 
         timelineData = sharedAnimeList
             .map { animeList -> groupAnimeByMonth(animeList) }
+            .flowOn(Dispatchers.Default)
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000),

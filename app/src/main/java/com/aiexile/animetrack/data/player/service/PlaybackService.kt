@@ -55,9 +55,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import java.io.IOException
 
 /**
@@ -85,26 +82,18 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val settingsRepository = AppContainer.getSettingsRepository()
 
-        // 并行读取服务启动所需的设置（原先串行 4 次 DataStore IO，都在主线程 runBlocking）
-        data class StartupSettings(
-            val allowHardware: Boolean,
-            val autoPlayNext: Boolean
-        )
-
-        val startup = runBlocking(Dispatchers.IO) {
-            val hardware = async { settingsRepository.playerHardwareAcceleration.first() }
-            val autoNext = async { settingsRepository.playerAutoPlayNext.first() }
-            StartupSettings(hardware.await(), autoNext.await())
-        }
+        // MediaSession 必须同步可用。应用内入口已异步预热，系统独立拉起时先读当前快照。
+        val allowHardware = settingsRepository.cachedHardwareAcceleration()
+        val autoPlayNext = settingsRepository.cachedAutoPlayNext()
 
         // libass 使用 GL 合成；外挂字幕的原始数据仍需单独限制，不能算进视频缓冲预算。
         val player = try {
-            buildLibAssPlayer(this, startup.allowHardware, startup.autoPlayNext)
+            buildLibAssPlayer(this, allowHardware, autoPlayNext)
         } catch (t: Throwable) {
             // libass 桥接层基于 media3 1.8 开发，与 1.10.1 存在版本兼容风险：
             // 构建失败时回退普通播放器保证视频可看，并留下完整堆栈供定位
             AppLogManager.e(TAG, "LibAss player build failed, fallback to plain player", t)
-            buildPlainPlayer(this, startup.allowHardware, startup.autoPlayNext)
+            buildPlainPlayer(this, allowHardware, autoPlayNext)
         }
 
         val wrappedPlayer = WebQueueForwardingPlayer(

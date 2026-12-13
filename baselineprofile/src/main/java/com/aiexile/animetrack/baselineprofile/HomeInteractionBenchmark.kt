@@ -165,8 +165,7 @@ class HomeInteractionBenchmark {
     }
 
     // 只对隔离包操作。通过标题连点切换持久化偏好，避免在计时区间内切换布局。
-    private fun prepareSettingsLayout() {
-        val layout = args.getString("settingsLayout") ?: return
+    private fun prepareSettingsLayout(layout: String) {
         node(By.text(firstTitle))
         SystemClock.sleep(800)
         tap(By.desc("设置"))
@@ -216,15 +215,33 @@ class HomeInteractionBenchmark {
         SystemClock.sleep(850)
     }
 
+    // 只测真实卡片展开。避开「最近使用」中同名的快捷入口，不把首页切页或返回计入。
+    @Test fun openSettingsCard() {
+        var point = android.graphics.Point()
+        measure(settings = true, layout = "bento", preparePage = {
+            openSettings()
+            node(settingsMarker("bento"))
+            val account = node(By.text("同步你的追番数据")).visibleBounds
+            point = device.findObjects(By.text("外观与界面").pkg(BaselineUiJourney.PACKAGE_NAME))
+                .single { it.visibleCenter.y > account.bottom }.visibleCenter
+        }) {
+            check(device.currentPackageName == BaselineUiJourney.PACKAGE_NAME)
+            device.click(point.x, point.y)
+            node(By.text("外观模式"))
+            SystemClock.sleep(600)
+        }
+    }
+
     @OptIn(ExperimentalMetricApi::class)
     private fun measure(
         style: String = material,
         settings: Boolean = false,
+        layout: String? = args.getString("settingsLayout"),
         preparePage: () -> Unit = {},
         action: () -> Unit
     ) {
         BaselineUiJourney(device).prepare(style, count)
-        if (settings) prepareSettingsLayout()
+        if (settings && layout != null) prepareSettingsLayout(layout)
         rule.measureRepeated(
             packageName = BaselineUiJourney.PACKAGE_NAME,
             metrics = listOf(FrameTimingMetric(), HomeTraceMetric(), MemoryUsageMetric(MemoryUsageMetric.Mode.Max)),

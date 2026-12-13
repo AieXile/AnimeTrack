@@ -5,7 +5,6 @@ import android.content.res.Configuration
 import androidx.compose.ui.graphics.Color
 import com.aiexile.animetrack.R
 import com.aiexile.animetrack.di.AppContainer
-import java.util.Locale
 
 /**
  * 桌面组件的静态调色板。
@@ -64,13 +63,5 @@ fun widgetPalette(context: Context): WidgetPalette {
  * 桌面渲染拿到的 Application Context 仍跟随系统语言）。
  */
 fun widgetLocalizedContext(context: Context): Context {
-    val language = AppContainer.getSettingsRepository().getAppLanguageBlocking()
-    val locale = when (language) {
-        "ENGLISH" -> Locale.forLanguageTag("en")
-        "TRADITIONAL_CHINESE" -> Locale.forLanguageTag("zh-TW")
-        else -> Locale.forLanguageTag("zh-CN")
-    }
-    val configuration = Configuration(context.resources.configuration)
-    configuration.setLocale(locale)
-    return context.createConfigurationContext(configuration)
+    return AppContainer.getSettingsRepository().localizedContext(context)
 }

@@ -51,6 +51,8 @@ internal class LocalMediaAutoMatchUseCase(
         val rows = media.getScrapeQueue(sourceId)
         if (rows.isEmpty()) return@withContext false
         val library = animes.getAllAnimes().first()
+        // 显式绑定、已命中缓存或缺年份时无需构造标题索引。
+        val index by lazy(LazyThreadSafetyMode.NONE) { localIndex(library) }
         val session = Requests()
         val byBangumi = library.filter { it.bangumiId != null }.associateBy { it.bangumiId }
         val byTmdb = library.filter { it.tmdbId != null }.associateBy { it.tmdbId }
@@ -84,7 +86,7 @@ internal class LocalMediaAutoMatchUseCase(
                     known != null -> Outcome(known)
                     !online -> {
                         // 已明确追番身份的条目也需满足年份与类型，避免离线先行误认同名重制版。
-                        val local = if (evidence.year != null) localCandidate(evidence, library) else null
+                        val local = if (evidence.year != null) index.unique(evidence) else null
                         if (local == null) continue else Outcome(local.toArchive(sourceId))
                     }
                     evidence.normalizedTitles.isEmpty() -> Outcome(null)
@@ -273,11 +275,11 @@ internal class LocalMediaAutoMatchUseCase(
             BangumiSeriesResolver.SubjectRelation(it.id, it.displayName, it.relation.orEmpty(), it.isAnime)
         }
 
-    private fun localCandidate(evidence: MediaTitleEvidence, library: List<com.aiexile.animetrack.model.Anime>) =
-        LocalMediaMatcher.candidates(evidence, library.filter { it.bangumiId != null || it.tmdbId != null }.map { anime ->
+    private fun localIndex(library: List<com.aiexile.animetrack.model.Anime>) =
+        LocalCandidateIndex(library.filter { it.bangumiId != null || it.tmdbId != null }.map { anime ->
             MediaTitleCandidate(anime, listOf(anime.title), anime.airDate?.year(), anime.seasonNumber ?: EpisodeFileNameParser.titleSeason(anime.title),
                 LocalMediaMatcher.movieTitle(anime.title), listOf(SeriesMatcher.extractBaseTitle(anime.title)))
-        }).singleOrNull()
+        })
 
     private data class Outcome(
         val archive: LocalMediaArchiveEntity?, val needsEnrichment: Boolean = false,

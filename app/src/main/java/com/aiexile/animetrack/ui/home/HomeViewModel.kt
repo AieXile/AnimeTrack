@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -89,6 +90,7 @@ data class BatchAnimeAddState(
 data class HomeUiState(
     val selectedFilter: AnimeFilter = AnimeFilter.ALL,
     val isLoading: Boolean = true,
+    val hasAnime: Boolean = false,
     val isBottomSheetVisible: Boolean = false,
     val batchAdd: BatchAnimeAddState = BatchAnimeAddState(),
     /** 请求关闭添加面板：由 UI 层执行 bottomSheetState.hide() 动画后再走统一收尾，
@@ -280,7 +282,10 @@ class HomeViewModel(
         lastAnimatedGreeting = text
     }
     
-    val animeList: StateFlow<List<Anime>> = repository.getAllAnimes()
+    private val animeList: StateFlow<List<Anime>> = repository.observeCards()
+        .onEach { cards ->
+            _uiState.update { it.copy(isLoading = false, hasAnime = cards.isNotEmpty()) }
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -313,6 +318,8 @@ class HomeViewModel(
         )
 
     // 基础顺序与搜索词、临时置顶无关。上游只在数据、筛选或排序方式变化时工作。
+    private val orderCache = HomeOrderCache()
+    private val groupCache = SeriesMatcher.GroupCache()
     private val sortedAnimes = combine(
         animeList, _uiState.map { it.selectedFilter }.distinctUntilChanged(), listSortMode
     ) { animes, filter, mode ->
@@ -352,7 +359,7 @@ class HomeViewModel(
         combine(sortedAnimes, searchAndPins, seriesStackEnabled) { sorted, (query, pinnedIds), stackEnabled ->
             val filtered = applyHomeSearch(sorted, query, pinnedIds)
             val items = if (stackEnabled) {
-                SeriesMatcher.groupAnimeList(filtered)
+                groupCache.group(filtered)
             } else {
                 filtered.map { AnimeListItem.Single(it) }
             }
@@ -418,26 +425,21 @@ class HomeViewModel(
     }
     
     init {
-        // 批次 A（立即）：UI 数据优先加载
-        viewModelScope.launch {
-            animeList.first()
-            _uiState.update { it.copy(isLoading = false) }
-        }
-
         // 采集包使用固定的本地系列关系，避免启动更新弹窗或后台回填干扰测量。
         if (!BuildConfig.BENCHMARK_MODE) startBackgroundTasks()
         observeProgressChangesAndScrollToTarget()
     }
 
     private fun startBackgroundTasks() {
-        // 批次 B（延迟 500ms）：短任务
+        // 网格或空库完成布局后再查更新，系列回填移至下一批。
         viewModelScope.launch {
-            delay(500)
+            AppContainer.firstFrameRendered.first { it }
+            delay(1_000)
             repository.reassignSeriesKeys()
             checkAiringAnimeUpdates()
         }
         viewModelScope.launch {
-            delay(500)
+            AppContainer.firstFrameRendered.first { it }
             updateViewModel.checkForUpdate()
             announcementViewModel.fetchAnnouncements()
             // 将启动弹窗（更新/公告）整体活跃状态上报全局，
@@ -602,31 +604,9 @@ class HomeViewModel(
         _uiState.update { it.copy(selectedAnimeId = null) }
     }
     
-    fun updateAnimeStatus(anime: Anime, newStatus: AnimeStatus) {
+    fun updateAnimeStatus(card: Anime, newStatus: AnimeStatus) {
         viewModelScope.launch {
-            val updatedAnime = if (newStatus == AnimeStatus.COMPLETED) {
-                val newWatchedEpisodes = if (anime.totalEpisodes > 0) {
-                    anime.totalEpisodes
-                } else {
-                    anime.watchedEpisodes
-                }
-                anime.copy(
-                    status = newStatus,
-                    isFinished = true,
-                    watchedEpisodes = newWatchedEpisodes,
-                    // 看完日期已有值则保留，切走状态再切回已看完时不被今天的日期覆盖
-                    finishDate = if (anime.finishDate == null) System.currentTimeMillis() else anime.finishDate,
-                    lastProgressAt = System.currentTimeMillis()
-                )
-            } else {
-                // 非已看完状态同样保留 finishDate（历史看完日期，仅用户手动清除才置空）
-                anime.copy(
-                    status = newStatus,
-                    isFinished = false,
-                    lastProgressAt = System.currentTimeMillis()
-                )
-            }
-            repository.updateAnime(updatedAnime)
+            val anime = repository.changeWatchStatus(card.id, newStatus) ?: return@launch
             AppLogManager.i(
                 SORT_LOG_TAG,
                 "卡片改状态: ${anime.title} ${anime.status.sortLogLabel()} -> ${newStatus.sortLogLabel()}，" +
@@ -805,7 +785,8 @@ class HomeViewModel(
     
     fun deleteAnime(anime: Anime) {
         viewModelScope.launch {
-            repository.deleteAnime(anime)
+            val full = repository.getAnimeById(anime.id) ?: return@launch
+            repository.deleteAnime(full)
             if (BuildConfig.DEBUG) Log.d(TAG, "Deleted anime: ${anime.title}")
             clearSelection()
         }
@@ -1023,21 +1004,6 @@ class HomeViewModel(
         _uiState.update { it.copy(newlyAddedAnimeId = null) }
     }
     
-    /**
-     * 手动排序模式的排序键：置顶优先 → 未参与排序的新条目（manualOrder 为 null）在最前 →
-     * 已设位置条目按 manualOrder 升序 → 最近修改时间降序兜底。
-     *
-     * 新条目（手动添加 / 同步新增 / 备份恢复）从不写 manualOrder：若按 Int.MAX_VALUE
-     * 排在末尾，会全部沉到最后一页；这里把「未设位置」视为最新条目，排在置顶区之后、
-     * 手动区之前，同组按 lastProgressAt 降序（最近添加的在最上面）。
-     * 已设位置条目不再跟随 lastProgressAt 自动重排（顺序完全由拖拽结果决定）。
-     */
-    private val manualOrderComparator: Comparator<Anime> =
-        compareBy<Anime> { !it.isPinned }
-            .thenBy { it.manualOrder != null }
-            .thenBy { it.manualOrder ?: 0 }
-            .thenByDescending { it.lastProgressAt ?: it.startDate ?: Long.MIN_VALUE }
-
     // ===== 排序诊断日志 =====
     // 仅调试包构建全量排序与分组签名，正式包只保留操作级日志。
 
@@ -1168,72 +1134,6 @@ class HomeViewModel(
     // 区块顺序固定为 正在观看 → 计划观看 → 未放送 → 已看完 → 已弃番，区块内部再按各自规则排序。
     // 手动顺序模式不经过这里（完全由 manualOrder 决定）。
 
-    /** 自动排序区块：enum 声明顺序即列表里的区块顺序 */
-    private enum class AutoSortBlock(val displayName: String) {
-        WATCHING("正在观看"),
-        PLANNED("计划观看"),
-        UNAIRED("未放送"),
-        COMPLETED("已看完"),
-        DROPPED("已弃番")
-    }
-
-    /**
-     * 判定番剧所属区块：
-     * - 已看完 / 已弃番 按状态归类（即使放送日期在未来也仍属对应状态，避免状态「消失」）；
-     * - 其余条目尚未开播 → 未放送（详情页对未放送番剧隐藏状态组件，等待区不能混进在追段）；
-     * - 否则按 正在观看 / 计划观看。
-     *
-     * 用 [isAirDateInFuture] 而非 isUnaired：无放送日期的条目不算未放送，与「未放送」筛选一致。
-     */
-    private fun Anime.autoSortBlock(): AutoSortBlock = when {
-        status == AnimeStatus.COMPLETED -> AutoSortBlock.COMPLETED
-        status == AnimeStatus.DROPPED -> AutoSortBlock.DROPPED
-        isAirDateInFuture(airDate) -> AutoSortBlock.UNAIRED
-        status == AnimeStatus.PLANNED -> AutoSortBlock.PLANNED
-        else -> AutoSortBlock.WATCHING
-    }
-
-    /** 「最近修改」时间：添加番剧 / 改进度 / 改状态都会刷新 [Anime.lastProgressAt]，旧数据回退 startDate */
-    private fun Anime.recentModifiedAt(): Long? = lastProgressAt ?: startDate
-
-    /** 段内排序键：最近修改降序；缺失时间视为最旧，沉到段底 */
-    private val recentModifiedDesc: Comparator<Anime> =
-        compareByDescending { it.recentModifiedAt() ?: Long.MIN_VALUE }
-
-    /** 已看完段：看完日期降序（最近刚看完在前），看完日期相同则最近修改在前 */
-    private val completedDesc: Comparator<Anime> =
-        compareByDescending<Anime> { it.finishDate ?: Long.MIN_VALUE }
-            .thenByDescending { it.recentModifiedAt() ?: Long.MIN_VALUE }
-
-    /** 区块内部排序：只有已看完段用看完日期，其余段统一最近修改优先 */
-    private fun AutoSortBlock.innerComparator(): Comparator<Anime> =
-        if (this == AutoSortBlock.COMPLETED) completedDesc else recentModifiedDesc
-
-    /**
-     * 自动排序：按 [AutoSortBlock] 切段后逐段排序，段顺序与段内规则互不干扰。
-     * 每部番只判定一次区块（未放送判定需要解析放送日期），避免在 O(n log n) 次比较里重复解析。
-     */
-    private fun autoSortList(animes: List<Anime>): List<Anime> {
-        if (animes.isEmpty()) return animes
-        val byBlock = animes.groupBy { it.autoSortBlock() }
-        return AutoSortBlock.entries.flatMap { block ->
-            byBlock[block]?.sortedWith(block.innerComparator()) ?: emptyList()
-        }
-    }
-
-    /**
-     * 首字母排序：整列表按标题拼音键升序，不切状态区块。
-     * 排序键在比较前一次性算好（sortedBy 的比较器会反复调用 selector，逐次转换拼音代价高）；
-     * sortedBy 稳定排序，同键条目保持数据库顺序。
-     */
-    private fun alphabeticalSortList(animes: List<Anime>): List<Anime> {
-        if (animes.size < 2) return animes
-        return animes
-            .map { it to titleSortKey(it.title) }
-            .sortedBy { it.second }
-            .map { it.first }
-    }
-
     private fun sortAnimeList(
         animeList: List<Anime>, filter: AnimeFilter, sortMode: ListSortMode
     ): List<Anime> {
@@ -1246,15 +1146,7 @@ class HomeViewModel(
             AnimeFilter.NOT_AIRED -> animeList.filter { isAirDateInFuture(it.airDate) }
         }
 
-        // 手动排序模式：完全按用户拖拽保存的顺序，忽略区块分组与进度时间键；
-        // 首字母排序模式：整列表按标题拼音升序，同样忽略区块分组
-        val sorted = when (sortMode) {
-            ListSortMode.MANUAL -> filtered.sortedWith(manualOrderComparator)
-            ListSortMode.TITLE_ALPHABETICAL -> alphabeticalSortList(filtered)
-            ListSortMode.RECENT_PROGRESS -> autoSortList(filtered)
-        }
-
-        val result = if (sortMode == ListSortMode.MANUAL) sorted else sorted.pinnedFirst()
+        val result = orderCache.sort(filtered, sortMode)
         if (BuildConfig.DEBUG) {
             logSortResult(sortMode, filter, animeList.size, filtered, result)
         }

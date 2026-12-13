@@ -32,8 +32,8 @@ android {
         applicationId = "com.aiexile.animetrack"
         minSdk = 26
         targetSdk = 34
-        versionCode = 47
-        versionName = "v1.0.0"
+        versionCode = 48
+        versionName = "v1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -75,7 +75,9 @@ android {
         // debug 包名加 .debug 后缀：与正式版共存于同一设备，避免 Android Studio 运行时
         // 覆盖安装/卸载正式版导致数据丢失（Room/DataStore 均按包名隔离，互不影响）
         getByName("debug") {
-            applicationIdSuffix = ".debug"
+            // 真机首启检查不用清除日常调试包的数据，保留真实隐私弹窗和空库。
+            val startupCheck = providers.gradleProperty("animetrack.startupCheck").orNull == "true"
+            applicationIdSuffix = if (startupCheck) ".startupcheck" else ".debug"
             versionNameSuffix = "-debug"
             // 极光 AAR（jcore/push-internal）用 JPUSH_PKGNAME 生成 signature 级权限与 provider
             // authority；defaultConfig 赋的值不含 debug 后缀，会与正式版同名冲突（签名不同），

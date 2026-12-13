@@ -15,7 +15,31 @@ internal data class MediaTitleEvidence(
 internal data class MediaTitleCandidate<T>(
     val value: T, val titles: List<String>, val year: Int?, val season: Int?, val movie: Boolean,
     val baseTitles: List<String> = emptyList(), val special: Boolean = false
-)
+) {
+    val normalizedTitles = titles.map(::normalizeTitleForMatch).filter(String::isNotEmpty).toSet()
+    val normalizedBases = baseTitles.map(::normalizeTitleForMatch).filter(String::isNotEmpty).toSet()
+}
+
+/** 一次扫描共用。按归一化标题和基础名召回，再由同一套规则校验年份、季数和歧义。 */
+internal class LocalCandidateIndex<T>(items: List<MediaTitleCandidate<T>>) {
+    private val buckets = mutableMapOf<String, MutableList<MediaTitleCandidate<T>>>()
+
+    init {
+        for (item in items) {
+            for (key in item.normalizedTitles + item.normalizedBases) {
+                buckets.getOrPut(key) { mutableListOf() }.add(item)
+            }
+        }
+    }
+
+    fun unique(evidence: MediaTitleEvidence): T? {
+        val candidates = evidence.normalizedTitles.flatMap { buckets[it].orEmpty() }.toMutableList()
+        evidence.normalizedBase?.takeUnless { it in evidence.normalizedTitles }?.let {
+            candidates.addAll(buckets[it].orEmpty())
+        }
+        return LocalMediaMatcher.candidates(evidence, candidates).singleOrNull()
+    }
+}
 
 internal data class LocalMediaMatch(val anime: Anime?, val confidence: Float, val reason: String)
 
@@ -30,18 +54,18 @@ internal object LocalMediaMatcher {
             if (evidence.season != null && candidate.season != null && candidate.season != evidence.season) {
                 return@mapNotNull null
             }
-            val titles = candidate.titles.map(::normalizeTitleForMatch).filter(String::isNotEmpty).toSet()
+            val titles = candidate.normalizedTitles
             // 完整标题中的独立副标题可直接证明分篇；泛标题要有明确的季证据。
             val fullWithSeason = titles.any { it in full && it != base }
             val matchingSeason = evidence.season != null && (candidate.season == evidence.season ||
                 (evidence.season == 1 && candidate.season == null && !candidate.special && titles.any(full::contains)))
             val exact = titles.any(full::contains) && when {
                 evidence.season == null -> candidate.season == null || candidate.season == 1 || base == null ||
-                    candidate.baseTitles.none { normalizeTitleForMatch(it) == base } || fullWithSeason
+                    base !in candidate.normalizedBases || fullWithSeason
                 else -> matchingSeason || fullWithSeason
             }
             val sameBase = base != null && matchingSeason && !candidate.special && (base in titles ||
-                candidate.baseTitles.any { normalizeTitleForMatch(it) == base })
+                base in candidate.normalizedBases)
             when {
                 exact && fullWithSeason -> candidate.value to 3
                 exact -> candidate.value to 2

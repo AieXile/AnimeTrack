@@ -6,12 +6,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Process
-import android.os.SystemClock
-import android.view.Choreographer
 import android.view.View
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +32,7 @@ import com.aiexile.animetrack.data.ChromeStyle
 import com.aiexile.animetrack.data.AppLanguage
 import com.aiexile.animetrack.data.font.DeviceFontResolver
 import com.aiexile.animetrack.data.log.AppLogManager
+import com.aiexile.animetrack.data.notification.UpdateNotificationManager
 import com.aiexile.animetrack.data.widget.WidgetUpdateCoordinator
 import com.aiexile.animetrack.model.DarkStyle
 import com.aiexile.animetrack.model.ThemeMode
@@ -56,13 +53,12 @@ import com.aiexile.animetrack.ui.navigation.WidgetEntry
 import com.aiexile.animetrack.ui.navigation.WidgetEntryRequest
 import com.aiexile.animetrack.ui.theme.AnimeTrackTheme
 import com.aiexile.animetrack.di.AppContainer
-import com.aiexile.animetrack.push.PushRegistrationHelper
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.io.File
-import java.util.Locale
 
 /** 采集包启动参数：`am start --es benchmark_style LIQUID_GLASS`，正式包忽略。 */
 private const val BENCHMARK_STYLE_EXTRA = "benchmark_style"
@@ -108,17 +104,25 @@ class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: android.content.Context) {
         // 在 Activity 创建前应用语言设置
         AppContainer.initialize(newBase.applicationContext)
-        val languageName = AppContainer.getSettingsRepository()
-            .getAppLanguageBlocking()
-        val locale = when (languageName) {
-            "ENGLISH" -> Locale.forLanguageTag("en")
-            "TRADITIONAL_CHINESE" -> Locale.forLanguageTag("zh-TW")
-            else -> Locale.forLanguageTag("zh-CN")
+        super.attachBaseContext(AppContainer.getSettingsRepository().localizedContext(newBase))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (BuildConfig.BENCHMARK_MODE) return
+        // 从权限弹窗或系统设置返回也检查一次。避开冷启动绘制和未授权流程。
+        lifecycleScope.launch(Dispatchers.IO) {
+            splashDismissed.first { it }
+            if (!AppContainer.getSettingsRepository().isPrivacyPolicyAcceptedBlocking()) return@launch
+            try {
+                UpdateNotificationManager.refresh(applicationContext, foreground = true)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLogManager.w("Notification", "前台恢复提醒失败，转入后台重试", e)
+                UpdateNotificationManager.requestRecovery(applicationContext)
+            }
         }
-        val config = newBase.resources.configuration
-        config.setLocale(locale)
-        val context = newBase.createConfigurationContext(config)
-        super.attachBaseContext(context)
     }
 
     override fun onStart() {
@@ -131,6 +135,9 @@ class MainActivity : ComponentActivity() {
         AppContainer.getSseClient().start()
         appScope.launch {
             AppContainer.getUsageStatsRepository().incrementOpenCount()
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            splashDismissed.first { it }
             // 冷启动 / 从后台切回前台时，拉取服务器订阅列表到本地（只下载不上传）
             AppContainer.getAnimeRepository().triggerPullSubscriptionsFromServer()
             // 用户当日首次启动时上报活跃（失败静默）；隐私政策未同意前不上报（合规）
@@ -186,14 +193,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // 冷启动埋点：进程启动 → 首帧耗时（白屏/启动慢类反馈的第一手数据）
-        if (savedInstanceState == null) {
-            Choreographer.getInstance().postFrameCallback {
-                val costMs = SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
-                AppLogManager.i("App", "首帧完成，冷启动耗时 ${costMs}ms")
-            }
-        }
-
         // 挂起 Splash Screen 直到 DataStore 加载完毕
         val isDataLoaded = java.util.concurrent.atomic.AtomicBoolean(false)
         splashScreen.setKeepOnScreenCondition { !isDataLoaded.get() }
@@ -237,19 +236,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // 隐私合规：未同意隐私政策前不申请通知权限、不初始化/上报极光推送
-        // （首启弹窗同意后经 AnimeTrackApp composable 的回调补做）
-        val privacyAccepted = AppContainer.getSettingsRepository().isPrivacyPolicyAcceptedBlocking()
-        // Android 13+：请求通知权限（推送通知显示的前提）；已授权或用户曾拒绝过（系统不再弹窗）时静默跳过
-        if (privacyAccepted) {
-            requestNotificationPermissionIfNeeded()
-        }
-        // App 启动时检查并上报极光推送 registrationId；依赖 JPush 初始化（隐私同意后才会初始化）
-        if (privacyAccepted) {
-            appScope.launch {
-                PushRegistrationHelper.reportRegistrationIdIfNeeded(applicationContext)
-            }
-        }
+        // 同意隐私后由导航层统一申请通知权限及绑定推送，避免启动时重复读取。
         // 字体异步加载：先用默认 FontFamily 渲染 UI，后台加载自定义字体完成后通过 StateFlow 触发更新。
         // 保留原 CUSTOM 分支路径判断逻辑（非空 + File.exists），仅将 Typeface.createFromFile 移至 IO 线程。
         val settingsRepository = AppContainer.getSettingsRepository()
@@ -363,10 +350,6 @@ class MainActivity : ComponentActivity() {
                     LocalStatusBadgeTransitionMode provides statusBadgeTransitionMode
                 ) {
                     val splashDismissed by splashDismissed.collectAsStateWithLifecycle()
-                    if (BuildConfig.BENCHMARK_MODE) {
-                        val gridReady by AppContainer.firstFrameRendered.collectAsStateWithLifecycle()
-                        ReportDrawnWhen { splashDismissed && gridReady }
-                    }
                     val widgetEntry by pendingWidgetEntry.collectAsStateWithLifecycle()
                     AnimeTrackApp(
                         settingsRepository = settingsRepository,

@@ -51,6 +51,7 @@ import com.aiexile.animetrack.data.NavigationLabelMode
 import com.aiexile.animetrack.data.NavigationStyle
 import com.aiexile.animetrack.data.network.DeveloperNote
 import com.aiexile.animetrack.ui.components.settings.SettingsOption
+import com.aiexile.animetrack.ui.components.chrome.LocalTileEntering
 import com.aiexile.animetrack.ui.navigation.Routes
 import com.aiexile.animetrack.ui.navigation.buildMainPages
 import com.aiexile.animetrack.ui.navigation.rememberMainPager
@@ -180,12 +181,17 @@ class SettingsOrganizationTest {
     @Test
     fun accountCardHasAMatchingSharedDestinationOnItsVeryFirstTap() {
         var isSharedTransitionActive = { false }
+        var entering = { false }
+        var goBack = { false }
         compose.setContent {
             MaterialTheme {
                 SharedTransitionLayout {
                     val shared = this
                     val nav = rememberNavController()
-                    SideEffect { isSharedTransitionActive = { shared.isTransitionActive } }
+                    SideEffect {
+                        isSharedTransitionActive = { shared.isTransitionActive }
+                        goBack = { nav.popBackStack() }
+                    }
                     NavHost(
                         nav, startDestination = Routes.MAIN,
                         enterTransition = { fadeIn(tween(SettingsTileTransitionMillis)) },
@@ -205,6 +211,8 @@ class SettingsOrganizationTest {
                         }
                         composable(Routes.LOGIN) { entry ->
                             SettingsTilePage(entry, nav.previousBackStackEntry, shared, this) {
+                                val isEntering = LocalTileEntering.current
+                                SideEffect { entering = isEntering }
                                 Box(Modifier.fillMaxSize()) { Text("Account destination") }
                             }
                         }
@@ -219,9 +227,19 @@ class SettingsOrganizationTest {
         compose.mainClock.autoAdvance = false
         account.performClick()
         compose.mainClock.advanceTimeBy(112)
-        compose.runOnIdle { assertTrue(isSharedTransitionActive()) }
+        compose.runOnIdle {
+            assertTrue(isSharedTransitionActive())
+            assertTrue(entering())
+        }
         compose.mainClock.autoAdvance = true
         compose.onNodeWithText("Account destination").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(!entering())
+            assertTrue(!isSharedTransitionActive())
+            assertTrue(goBack())
+        }
+        compose.onAllNodesWithText(text(R.string.settings_section_account_sync)).onLast().assertIsDisplayed()
+        compose.onNodeWithText("Account destination").assertDoesNotExist()
     }
 
     @Test

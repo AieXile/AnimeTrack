@@ -25,6 +25,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aiexile.animetrack.ui.player.PlaybackProgressState
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -69,8 +72,7 @@ private sealed class GestureFeedback {
 /** 播放器触控手势层与反馈浮层（点击/双击/长按倍速/左亮右音/横向快进）。 */
 @Composable
 internal fun PlayerGestureLayer(
-    currentPositionMs: Long,
-    durationMs: Long,
+    progress: StateFlow<PlaybackProgressState>,
     playbackSpeed: Float,
     isLongPressSpeedActive: Boolean,
     seekDeltaMs: Long,
@@ -86,8 +88,7 @@ internal fun PlayerGestureLayer(
     val activity = context as? Activity
     val coroutineScope = rememberCoroutineScope()
 
-    val latestPositionMs by rememberUpdatedState(currentPositionMs)
-    val latestDurationMs by rememberUpdatedState(durationMs)
+    val latestProgress by rememberUpdatedState(progress)
     val latestSeekDeltaMs by rememberUpdatedState(seekDeltaMs)
     val latestOnSeekDeltaChange by rememberUpdatedState(onSeekDeltaChange)
     val latestOnToggleControls by rememberUpdatedState(onToggleControls)
@@ -231,8 +232,9 @@ internal fun PlayerGestureLayer(
                         },
                         onDragEnd = {
                             if (latestSeekDeltaMs != 0L && !ignoreHorizontalGesture) {
+                                val sample = latestProgress.value
                                 val newPosition =
-                                    (latestPositionMs + latestSeekDeltaMs).coerceIn(0, latestDurationMs)
+                                    (sample.currentPositionMs + latestSeekDeltaMs).coerceIn(0, sample.durationMs)
                                 latestOnSeekTo(newPosition)
                             }
                             latestOnSeekDeltaChange(0L)
@@ -249,6 +251,7 @@ internal fun PlayerGestureLayer(
         }
 
         if (seekDeltaMs != 0L) {
+            val (currentPositionMs, durationMs) = progress.collectAsStateWithLifecycle().value
             val previewPosition = (currentPositionMs + seekDeltaMs).coerceIn(0, durationMs)
             SeekPreviewOverlay(
                 currentPosition = currentPositionMs,

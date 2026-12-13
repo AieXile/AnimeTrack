@@ -47,6 +47,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -64,6 +67,9 @@ interface AnimeRepository {
 
     fun getAllAnimes(): Flow<List<Anime>>
 
+    /** 只读卡片，修改和删除前按 id 获取完整实体。 */
+    fun observeCards(): Flow<List<Anime>>
+
     fun getAnimesByStatus(status: AnimeStatus): Flow<List<Anime>>
 
     /** 按状态分组统计数量，供个人页追番统计栏使用 */
@@ -79,6 +85,9 @@ interface AnimeRepository {
     suspend fun insertAnime(anime: Anime): Long
 
     suspend fun updateAnime(anime: Anime)
+
+    /** 返回改动前的完整记录，供卡片同步和日志使用。 */
+    suspend fun changeWatchStatus(id: Int, status: AnimeStatus): Anime?
 
     /**
      * 纯本地更新：只写入数据库并通知本地同步（WebDAV），不触发后端订阅同步。
@@ -288,7 +297,7 @@ class AnimeRepositoryImpl(
             appScope.launch {
                 val sync = BangumiSeriesRelationSync(fetchRelations = ::fetchSeriesRelations)
                 for (request in requests) {
-                    val ids = animeDao.getAllAnimesList().mapNotNullTo(linkedSetOf()) { it.bangumiId }
+                    val ids = animeDao.seriesSubjectIds().toSet()
                     sync.sync(ids) { snapshot ->
                         seriesRelations = snapshot
                         recomputeAndPersistSeriesKeys()
@@ -320,6 +329,28 @@ class AnimeRepositoryImpl(
         extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     override val progressChanges: Flow<Anime> = progressEvents
+
+    // 首页与时间线重叠订阅时只执行一次 Room 查询，最后一个订阅退出后释放快照。
+    private val cards by lazy {
+        flow {
+            var previous: List<AnimeListRow>? = null
+            var cards = emptyList<Anime>()
+            animeDao.observeListRows().collect { rows ->
+                val old = previous
+                if (old == rows) return@collect
+                // 两次查询都按 id 降序排列，线性归并，插入或删除也能复用未变化的卡片。
+                var i = 0
+                cards = rows.map { row ->
+                    while (old != null && i < old.size && old[i].id > row.id) i++
+                    if (old != null && i < old.size && old[i] == row) cards[i] else row.asCard()
+                }
+                previous = rows
+                emit(cards)
+            }
+        }.shareIn(appScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+    }
+
+    override fun observeCards(): Flow<List<Anime>> = cards
 
     override fun getAllAnimes(): Flow<List<Anime>> {
         if (BuildConfig.DEBUG) Log.d(TAG, "getAllAnimes: Getting all animes from DAO")
@@ -474,8 +505,18 @@ class AnimeRepositoryImpl(
         }
     }
 
+    override suspend fun changeWatchStatus(id: Int, status: AnimeStatus): Anime? {
+        val (old, updated) = animeDao.changeWatchStatus(id, status, System.currentTimeMillis()) ?: return null
+        notifyBatchUpdates(listOf(updated), listOf(old))
+        syncUpdate(updated, old)
+        return old
+    }
+
     override suspend fun updateAnime(anime: Anime) {
-        val oldAnime = updateAnimeInternal(anime)
+        syncUpdate(anime, updateAnimeInternal(anime))
+    }
+
+    private fun syncUpdate(anime: Anime, oldAnime: Anime?) {
         // 仅当用户可见字段变化时才同步到后端，避免封面/简介等内部回填触发无谓的 POST
         if (shouldSyncToServer(oldAnime, anime)) {
             AppLogManager.i(

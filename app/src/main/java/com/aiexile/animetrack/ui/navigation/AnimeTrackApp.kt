@@ -52,6 +52,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -268,6 +269,13 @@ fun AnimeTrackApp(
         }
     }
 
+    // 首次安装的可交互入口是隐私弹窗或引导页，常规启动等待首页布局。
+    val homeReady by AppContainer.firstFrameRendered.collectAsStateWithLifecycle()
+    ReportDrawnWhen {
+        splashDismissed && isInitialRouteSet &&
+            (effectivePrivacyAccepted == false || effectiveFirstLaunch == true || homeReady)
+    }
+
     // 涟漪展开动画状态
     var onboardingRevealCenter by remember { mutableStateOf<Offset?>(null) }
     val onboardingRevealRadius = remember { Animatable(0f) }
@@ -426,8 +434,8 @@ fun AnimeTrackApp(
     // 服务端按会话级存储 registration_id，用于被踢下线的实时透传通知。
     // saveLogin 已清除本地已上报标记，此处触发必然重新上报
     val appContext = LocalContext.current
-    LaunchedEffect(userLoggedIn) {
-        if (userLoggedIn) {
+    LaunchedEffect(userLoggedIn, privacyAccepted) {
+        if (userLoggedIn && privacyAccepted == true && !benchmarkMode) {
             PushRegistrationHelper.reportRegistrationIdIfNeeded(appContext)
         }
     }

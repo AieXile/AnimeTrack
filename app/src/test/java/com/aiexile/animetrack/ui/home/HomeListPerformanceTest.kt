@@ -1,6 +1,7 @@
 package com.aiexile.animetrack.ui.home
 
 import com.aiexile.animetrack.data.selectProgressTarget
+import com.aiexile.animetrack.data.ListSortMode
 import com.aiexile.animetrack.model.Anime
 import com.aiexile.animetrack.model.AnimeStatus
 import org.junit.Assert.assertEquals
@@ -37,5 +38,43 @@ class HomeListPerformanceTest {
         val higher = changed.copy(id = 8)
         assertSame(higher, selectProgressTarget(changed, anime(8), higher))
         assertSame(higher, selectProgressTarget(higher, old, changed))
+    }
+
+    @Test fun incrementalUpdatesMatchFreshSortWithTiesAndModeChanges() {
+        val cache = HomeOrderCache()
+        var rows = (100 downTo 1).map { anime(it).copy(title = "Sample ${it % 4}") }
+        for (mode in ListSortMode.entries) {
+            cache.sort(rows, mode)
+            repeat(35) { step ->
+                rows = rows.map { row ->
+                    if ((row.id + step) % 19 != 0) row
+                    else row.copy(
+                        lastProgressAt = (step % 3).toLong(),
+                        isPinned = !row.isPinned,
+                        title = "Sample ${step % 4}",
+                        status = AnimeStatus.entries[step % AnimeStatus.entries.size],
+                        finishDate = (step % 5).toLong(), manualOrder = step % 4
+                    )
+                }
+                assertEquals(HomeOrderCache().sort(rows, mode), cache.sort(rows, mode))
+            }
+            rows = rows.drop(1)
+            assertEquals(HomeOrderCache().sort(rows, mode), cache.sort(rows, mode))
+        }
+    }
+
+    @Test fun groupCacheUpdatesMembersAndInvalidatesOnRegroupOrReorder() {
+        val cache = SeriesMatcher.GroupCache()
+        val a = anime(3).copy(seriesKey = "a")
+        val b = anime(2).copy(seriesKey = "a")
+        val c = anime(1)
+        val original = cache.group(listOf(a, c, b))
+        val updated = listOf(a, c, b.copy(watchedEpisodes = 2))
+        val result = cache.group(updated)
+        assertSame(original.last(), result.last())
+        assertEquals(SeriesMatcher.groupAnimeList(updated), result)
+        for (rows in listOf(updated.reversed(), listOf(a, c, b.copy(seriesKey = null)), listOf(a))) {
+            assertEquals(SeriesMatcher.groupAnimeList(rows), cache.group(rows))
+        }
     }
 }

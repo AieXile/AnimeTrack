@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import com.aiexile.animetrack.BuildConfig
 import com.aiexile.animetrack.R
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -106,7 +105,6 @@ fun HomeScreen(
     userAuthManager: UserAuthManager
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val animeList by viewModel.animeList.collectAsStateWithLifecycle()
     val isTopBarHidden by viewModel.isTopBarHidden.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val toggleFavorite = rememberFavoriteToggle { anime, _ -> viewModel.toggleFavorite(anime) }
@@ -200,15 +198,19 @@ fun HomeScreen(
     // showScrollToTop 状态已移至 MainOverlay（SharedTransitionLayout 外层）维护，
     // 因为 HomeFloatingActions 现在在 MainOverlay 中渲染。
 
-    // Task 5.2: 首屏渲染完成后标记 firstFrameRendered。
-    // 监听 gridState 首次出现可见项（即首帧布局完成），调用 ViewModel 标记方法。
-    // 注意：markFirstFrameRendered() 在 HomeViewModel 中实现，由 Task 5 完成。
-    LaunchedEffect(Unit) {
-        snapshotFlow {
-            val visible = gridState.layoutInfo.visibleItemsInfo
-            if (BuildConfig.BENCHMARK_MODE) visible.any { it.index > 0 } else visible.isNotEmpty()
+    // 空库没有网格项，等首次查询返回、占位布局提交后也应放行延迟任务。
+    val waitingForCards = uiState.hasAnime && filteredAnimeListItems.isEmpty() &&
+        uiState.selectedFilter == AnimeFilter.ALL && uiState.localSearchQuery.isBlank()
+    LaunchedEffect(uiState.isLoading, uiState.hasAnime, waitingForCards) {
+        if (uiState.isLoading || waitingForCards || AppContainer.firstFrameRendered.value) return@LaunchedEffect
+        if (uiState.hasAnime) {
+            snapshotFlow {
+                val visible = gridState.layoutInfo.visibleItemsInfo
+                visible.any { it.index > 0 }
+            }.first { it }
+        } else {
+            androidx.compose.runtime.withFrameNanos { }
         }
-            .first { it }
         viewModel.markFirstFrameRendered()
     }
 
@@ -311,7 +313,7 @@ fun HomeScreen(
                 label = "topBarExtraPadding"
             )
             val topBarReservedTop = statusBarTop + topBarExtraPadding
-            if (animeList.isEmpty()) {
+            if (!uiState.hasAnime) {
                 EmptyAnimePlaceholder(
                     modifier = Modifier
                         .weight(1f)

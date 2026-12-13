@@ -269,9 +269,15 @@
     <string name="update_notif_title">Update Notifications</string>
     <string name="update_notif_select_time">Select Notification Time</string>
     <string name="update_notif_anime_update">Anime Update Notification</string>
-    <string name="update_notif_anime_update_desc">Daily push for today\'s anime update reminders</string>
+    <string name="update_notif_anime_update_desc">Get a daily reminder about anime airing today</string>
+    <string name="update_notif_today">Anime airing today</string>
+    <string name="update_notif_single">%1$s airs today</string>
+    <string name="update_notif_multiple">%1$d shows airing today — %2$s</string>
+    <string name="update_notif_separator">", "</string>
     <string name="update_notif_time">Notification Time</string>
-    <string name="update_notif_time_desc">Push anime update notifications daily at the set time</string>
+    <string name="update_notif_time_desc">Uses local time. Battery saving may delay reminders. Open the app to catch up on missed reminders the same day.</string>
+    <string name="update_notif_blocked">Update notifications are blocked</string>
+    <string name="update_notif_open_settings">Tap to allow notifications or enable the anime updates channel</string>
     <string name="update_notif_custom_time">Custom Time</string>
     <string name="update_notif_custom_time_format">Custom %1$02d:%2$02d</string>
     <string name="update_notif_morning_9">Morning 9:00</string>

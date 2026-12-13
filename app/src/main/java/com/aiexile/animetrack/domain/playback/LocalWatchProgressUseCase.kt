@@ -14,13 +14,18 @@ import kotlinx.coroutines.sync.withLock
 /** 连续观看进度的纯规则，便于单元测试。 */
 object WatchProgressRules {
     /**
-     * 在已有观看数基础上推进：已看集数视为完成，从 current+1 起连续完成才继续推进。
-     * 跳看第 8 集不会把中间集算作已看，已有进度也不会被重置。
+     * 从已有进度向后推进。只缺一集且紧随其后的两集都已完成时，允许跨过该缺口。
+     * 只调整追番集数，不为缺失的剧集写入完播记录。
      */
     fun advanceCount(completed: Set<Int>, current: Int): Int {
         var count = current.coerceAtLeast(0)
-        while (completed.contains(count + 1)) count++
-        return count
+        while (true) {
+            count += when {
+                count + 1 in completed -> 1
+                count + 2 in completed && count + 3 in completed -> 3
+                else -> return count
+            }
+        }
     }
 
     /**
@@ -31,11 +36,11 @@ object WatchProgressRules {
         positionMs: Long,
         durationMs: Long,
         watchedMs: Long,
-        positionThreshold: Double = 0.95,
-        watchedThreshold: Double = 0.90
+        positionThreshold: Double = 0.90,
+        watchedThreshold: Double = 0.80
     ): Boolean {
         if (durationMs <= 0) return false
-        // 自然播完或覆盖足够时长：有效观看达标
+        // 跳过片头、片尾后直接切集，也允许按实际观看时长判定。
         if (watchedMs >= durationMs * watchedThreshold) return true
         // 用户快进片头/片尾：只有确实看过大部分内容才算完成，
         // 直接拖到片尾（watchedMs 很低）不推进追番进度
@@ -100,7 +105,6 @@ class LocalWatchProgressUseCase internal constructor(
             val target = WatchProgressRules.advanceCount(completed, anime.watchedEpisodes)
             if (target <= anime.watchedEpisodes) return@withLock true
 
-            // 只推进到连续完成的最大集数；跳集由规则本身兜底，不把中间集当作已看
             var updated = anime.copy(
                 watchedEpisodes = target,
                 lastProgressAt = System.currentTimeMillis()

@@ -8,6 +8,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import com.aiexile.animetrack.model.Anime
+import com.aiexile.animetrack.data.widget.WidgetStats
 import com.aiexile.animetrack.model.AnimeStatus
 import com.aiexile.animetrack.model.PendingDeletion
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +18,42 @@ interface AnimeDao {
     
     @Query("SELECT * FROM anime ORDER BY id DESC")
     fun getAllAnimes(): Flow<List<Anime>>
+
+    @Query("""
+        SELECT id, title, totalEpisodes, watchedEpisodes, status, rating,
+               startDate, finishDate, coverUrl, airDate, bangumiId, airWeekday,
+               isFinished, currentEpisodes, hasNewUpdate, seriesKey, seasonNumber, lastProgressAt,
+               isPinned, isFavorite, manualOrder, aniChId
+        FROM anime ORDER BY id DESC
+    """)
+    fun observeListRows(): Flow<List<AnimeListRow>>
+
+    @Query("SELECT bangumiId FROM anime WHERE bangumiId IS NOT NULL ORDER BY id DESC")
+    suspend fun seriesSubjectIds(): List<Int>
+
+    @Query("""
+        SELECT * FROM anime WHERE status = 'WATCHING'
+        ORDER BY isPinned DESC, hasNewUpdate DESC, COALESCE(lastProgressAt, 0) DESC, id DESC
+    """)
+    suspend fun watchingForWidget(): List<Anime>
+
+    @Query("""
+        SELECT COUNT(CASE WHEN status = 'WATCHING' THEN 1 END) AS watching,
+               COUNT(CASE WHEN status = 'COMPLETED' THEN 1 END) AS completed,
+               COUNT(CASE WHEN status = 'PLANNED' THEN 1 END) AS planned,
+               COUNT(CASE WHEN status = 'DROPPED' THEN 1 END) AS dropped,
+               COUNT(CASE WHEN hasNewUpdate THEN 1 END) AS pendingUpdates,
+               COALESCE(SUM(watchedEpisodes), 0) AS totalWatchedEpisodes,
+               COUNT(*) AS totalAnimes, 0 AS todayUpdates
+        FROM anime
+    """)
+    suspend fun widgetTotals(): WidgetStats
+
+    @Query("""
+        SELECT airDate FROM anime WHERE airDate IS NOT NULL AND airWeekday = :weekday AND isFinished = 0
+        AND status IN ('WATCHING', 'PLANNED')
+    """)
+    suspend fun airingDates(weekday: Int): List<String>
 
     @Query("SELECT * FROM anime ORDER BY id DESC")
     suspend fun getAllAnimesList(): List<Anime>
@@ -54,6 +91,22 @@ interface AnimeDao {
     
     @Update
     suspend fun updateAnime(anime: Anime)
+
+    /** 精简卡片只提供 id，事务内按最新完整记录改状态，保留备注、同步身份和续播信息。 */
+    @Transaction
+    suspend fun changeWatchStatus(id: Int, status: AnimeStatus, now: Long): Pair<Anime, Anime>? {
+        val old = getAnimeById(id) ?: return null
+        val completed = status == AnimeStatus.COMPLETED
+        val updated = old.copy(
+            status = status,
+            isFinished = completed,
+            watchedEpisodes = if (completed && old.totalEpisodes > 0) old.totalEpisodes else old.watchedEpisodes,
+            finishDate = if (completed) old.finishDate ?: now else old.finishDate,
+            lastProgressAt = now
+        )
+        updateAnime(updated)
+        return old to updated
+    }
 
     /** 只写派生字段，避免后台关系同步覆盖同时更新的观看进度或新匹配。 */
     @Query("""
@@ -191,6 +244,12 @@ interface AnimeDao {
 
     @Query("SELECT * FROM anime WHERE airWeekday = :weekday AND status IN ('WATCHING', 'PLANNED') AND isFinished = 0 ORDER BY title ASC")
     suspend fun getAiringAnimesByWeekday(weekday: Int): List<Anime>
+
+    @Query("""
+        SELECT title, airDate FROM anime WHERE airWeekday = :weekday AND isFinished = 0
+        AND status IN ('WATCHING', 'PLANNED') AND airDate IS NOT NULL ORDER BY title ASC
+    """)
+    suspend fun reminderEntries(weekday: Int): List<ReminderEntry>
 }
 
 /** 状态统计投影（[AnimeDao.getStatusCounts] 使用） */
@@ -198,3 +257,5 @@ data class StatusCount(
     val status: AnimeStatus,
     val count: Int
 )
+
+data class ReminderEntry(val title: String, val airDate: String)

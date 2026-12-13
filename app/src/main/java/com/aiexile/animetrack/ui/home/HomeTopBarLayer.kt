@@ -92,11 +92,10 @@ fun HomeTopBarLayer(
     val showSearchButton by settingsRepository.showSearchButton.collectAsStateWithLifecycle(true)
 
     // 从 homeViewModel 读取列表状态，用于判断搜索按钮可见性
-    val animeList by homeViewModel.animeList.collectAsStateWithLifecycle()
     val filteredAnimeListItems by homeViewModel.filteredAnimeListItems.collectAsStateWithLifecycle()
-    val hasAnime = animeList.isNotEmpty()
     val hasFilteredItems = filteredAnimeListItems.isNotEmpty()
     val homeUiState by homeViewModel.uiState.collectAsStateWithLifecycle()
+    val hasAnime = homeUiState.hasAnime
 
     // 顶栏收起状态由 ViewModel 的 StateFlow 提供，Compose 层只收集
     val isTopBarHidden by homeViewModel.isTopBarHidden.collectAsStateWithLifecycle()

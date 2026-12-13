@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aiexile.animetrack.data.ChromeStyle
 import com.aiexile.animetrack.ui.components.chrome.LocalAdvancedBlurConfig
+import com.aiexile.animetrack.ui.components.chrome.LocalTileEntering
 import com.aiexile.animetrack.ui.icons.AppIcon
 import com.aiexile.animetrack.ui.icons.IconPack
 import com.aiexile.animetrack.ui.icons.rememberAppIconPainter
@@ -174,7 +175,8 @@ fun GlassEffectPreviewContent(
     backdropContent: @Composable () -> Unit = { GlassPreviewBackground() }
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    when (style) {
+    // 展开时只画同尺寸的静态胶囊，进入后按实际配置启用折射和模糊。
+    when (if (LocalTileEntering.current()) ChromeStyle.STANDARD else style) {
         ChromeStyle.LIQUID_GLASS -> {
             val spec = liquidGlassSpec(LiquidGlassKind.Capsule)
             val backdrop = rememberLayerBackdrop()

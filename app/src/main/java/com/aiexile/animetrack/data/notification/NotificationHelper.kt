@@ -9,52 +9,65 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.aiexile.animetrack.MainActivity
 import com.aiexile.animetrack.data.log.AppLogManager
-import com.aiexile.animetrack.model.Anime
+import com.aiexile.animetrack.R
+import java.time.LocalDate
+import java.time.ZoneId
 
 object NotificationHelper {
 
     private const val TAG = "Notification"
 
-    private const val CHANNEL_ID = "anime_update"
-    private const val CHANNEL_NAME = "番剧更新通知"
-    private const val NOTIFICATION_ID = 1001
+    internal const val CHANNEL_ID = "anime_update"
+    internal const val NOTIFICATION_ID = 1001
+    private const val TEST_ID = 1003
+    private const val DATE = "update_notification_date"
 
     fun createChannel(context: Context) {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            CHANNEL_NAME,
+            context.getString(R.string.update_notif_anime_update),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "每日番剧更新提醒"
+            description = context.getString(R.string.update_notif_anime_update_desc)
             setShowBadge(true)
         }
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(channel)
     }
 
-    fun showUpdateNotification(context: Context, animeList: List<Anime>) {
-        if (animeList.isEmpty()) return
+    fun canPost(context: Context): Boolean {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        return context.getSystemService(NotificationManager::class.java)
+            .getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
 
-        createChannel(context)
-
-        // 用户关掉通知权限/渠道后，代码仍会走到 notify()（系统静默丢弃），
-        // 「为什么收不到每日更新」在日志里必须能直接看出是权限问题
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
-            AppLogManager.w(TAG, "通知权限未授予，跳过更新通知（${animeList.size} 部）")
-            return
+    internal fun alreadyPosted(context: Context, date: LocalDate): Boolean =
+        context.getSystemService(NotificationManager::class.java).activeNotifications.any {
+            it.id == NOTIFICATION_ID && it.notification.extras.getString(DATE) == date.toString()
         }
 
-        val title = "今日番剧更新"
-        val contentText = when (animeList.size) {
-            1 -> "今天《${animeList[0].title}》更新"
-            in 2..5 -> {
-                val names = animeList.take(5).joinToString("、") { "《${it.title}》" }
-                "今天有 ${animeList.size} 部番剧更新：$names"
-            }
-            else -> {
-                val names = animeList.take(3).joinToString("、") { "《${it.title}》" }
-                "今天有 ${animeList.size} 部番剧更新：$names 等 ${animeList.size} 部"
-            }
+    internal fun cancel(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.cancel(NOTIFICATION_ID)
+        manager.cancel(TEST_ID)
+    }
+
+    internal fun showUpdateNotification(
+        context: Context, titles: List<String>, date: LocalDate, test: Boolean
+    ): Boolean {
+        if (titles.isEmpty()) return false
+        createChannel(context)
+        if (!canPost(context)) {
+            AppLogManager.w(TAG, "通知权限或更新渠道已关闭，未标记今日已发送")
+            return false
+        }
+
+        val title = context.getString(if (test) R.string.developer_test_notification else R.string.update_notif_today)
+        val contentText = if (titles.size == 1) {
+            context.getString(R.string.update_notif_single, titles.first())
+        } else {
+            val names = titles.take(5).joinToString(context.getString(R.string.update_notif_separator))
+            context.getString(R.string.update_notif_multiple, titles.size, if (titles.size > 5) "$names…" else names)
         }
 
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -68,7 +81,9 @@ object NotificationHelper {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(com.aiexile.animetrack.R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.lucide_clapperboard)
+            .setTimeoutAfter((date.plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                - System.currentTimeMillis()).coerceAtLeast(1L))
             .setContentTitle(title)
             .setContentText(contentText)
             .setStyle(
@@ -81,7 +96,14 @@ object NotificationHelper {
             .build()
 
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(NOTIFICATION_ID, notification)
-        AppLogManager.i(TAG, "已发送每日更新通知（${animeList.size} 部）")
+        notification.extras.putString(DATE, date.toString())
+        return try {
+            manager.notify(if (test) TEST_ID else NOTIFICATION_ID, notification)
+            AppLogManager.i(TAG, "已提交通知（${titles.size} 部，test=$test）")
+            true
+        } catch (e: SecurityException) {
+            AppLogManager.w(TAG, "系统拒绝通知，保留今日补发资格", e)
+            false
+        }
     }
 }

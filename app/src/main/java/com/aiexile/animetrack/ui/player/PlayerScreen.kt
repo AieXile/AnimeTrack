@@ -467,8 +467,7 @@ fun PlayerScreen(
                         )
 
                         PlayerGestureLayer(
-                            currentPositionMs = uiState.currentPositionMs,
-                            durationMs = uiState.durationMs,
+                            progress = viewModel.progress,
                             playbackSpeed = uiState.playbackSpeed,
                             isLongPressSpeedActive = uiState.isLongPressSpeedActive,
                             seekDeltaMs = seekDeltaMs,
@@ -542,17 +541,18 @@ fun PlayerScreen(
                                         resetControlsTimer()
                                     },
                                     onSkipForward = {
-                                        viewModel.seekTo(uiState.currentPositionMs + 85_000L)
+                                        viewModel.seekTo(viewModel.progress.value.currentPositionMs + 85_000L)
                                         resetControlsTimer()
                                     },
                                     onOpenMoreMenu = { drawerStack = listOf(PlayerDrawerLevel.Menu) },
                                     modifier = Modifier.align(Alignment.TopStart)
                                 )
 
+                                val progress by viewModel.progress.collectAsStateWithLifecycle()
                                 BottomControlBar(
-                                    currentPositionMs = if (isSeekDragging) seekDragPositionMs else uiState.currentPositionMs,
-                                    durationMs = uiState.durationMs,
-                                    bufferedPositionMs = uiState.bufferedPositionMs,
+                                    currentPositionMs = if (isSeekDragging) seekDragPositionMs else progress.currentPositionMs,
+                                    durationMs = progress.durationMs,
+                                    bufferedPositionMs = progress.bufferedPositionMs,
                                     playbackSpeed = uiState.playbackSpeed,
                                     qualityLabel = playerQualityLabel(viewModel.player),
                                     isFullscreen = isFullscreen,
@@ -566,10 +566,10 @@ fun PlayerScreen(
                                     onSeekDragStart = {
                                         isSeekDragging = true
                                         controlsHideJob?.cancel()
-                                        seekDragPositionMs = uiState.currentPositionMs
+                                        seekDragPositionMs = viewModel.progress.value.currentPositionMs
                                     },
                                     onSeekDrag = { ratio ->
-                                        seekDragPositionMs = (uiState.durationMs * ratio).toLong()
+                                        seekDragPositionMs = (viewModel.progress.value.durationMs * ratio).toLong()
                                     },
                                     onSeekDragEnd = { isSeekDragging = false },
                                     onTogglePlayPause = {
@@ -599,7 +599,8 @@ fun PlayerScreen(
                         EmbeddedPlayerControls(
                             state = uiState,
                             visible = showControls,
-                            positionMs = if (isSeekDragging) seekDragPositionMs else uiState.currentPositionMs,
+                            progress = viewModel.progress,
+                            dragPositionMs = if (isSeekDragging) seekDragPositionMs else null,
                             isSeeking = isSeekDragging || seekDeltaMs != 0L,
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onToggleFullscreen = { requestFullscreenToggle() },
@@ -607,9 +608,9 @@ fun PlayerScreen(
                             onSeekDragStart = {
                                 isSeekDragging = true
                                 controlsHideJob?.cancel()
-                                seekDragPositionMs = uiState.currentPositionMs
+                                seekDragPositionMs = viewModel.progress.value.currentPositionMs
                             },
-                            onSeekDrag = { ratio -> seekDragPositionMs = (uiState.durationMs * ratio).toLong() },
+                            onSeekDrag = { ratio -> seekDragPositionMs = (viewModel.progress.value.durationMs * ratio).toLong() },
                             onSeekDragEnd = { isSeekDragging = false },
                             onBarHeightChanged = { controlsBarHeightPx = it }
                         )

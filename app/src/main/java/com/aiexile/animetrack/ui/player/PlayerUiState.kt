@@ -6,15 +6,19 @@ import com.aiexile.animetrack.data.player.web.PendingWebPlaybackRequest
 import com.aiexile.animetrack.model.PlaybackProgress
 import com.aiexile.animetrack.model.WebMediaSource
 
+/** 高频采样只供可见控制条与拖动预览使用。 */
+data class PlaybackProgressState(
+    val currentPositionMs: Long = 0,
+    val durationMs: Long = 0,
+    val bufferedPositionMs: Long = 0
+)
+
 data class PlayerUiState(
     val isPlaying: Boolean = false,
     /** 用户的播放意图，缓冲时仍为 true，不能用 isPlaying 代替。 */
     val playWhenReady: Boolean = false,
     val isBuffering: Boolean = false,
     val isResolvingMedia: Boolean = false,
-    val currentPositionMs: Long = 0,
-    val durationMs: Long = 0,
-    val bufferedPositionMs: Long = 0,
     val playbackSpeed: Float = 1f,
     val isFullscreen: Boolean = false,
     val fullscreenLandscape: Boolean = true,

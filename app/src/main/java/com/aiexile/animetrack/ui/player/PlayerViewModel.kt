@@ -141,6 +141,8 @@ class PlayerViewModel(
         }
     )
 
+    val progress = progressTracker.progress
+
     private val sessionCoordinator: PlaybackSessionCoordinator = PlaybackSessionCoordinator(
         application = application,
         animeId = animeId,
@@ -148,6 +150,7 @@ class PlayerViewModel(
         scope = viewModelScope,
         uiState = _uiState,
         progressTracker = progressTracker,
+        awaitPreferences = settingsRepository::awaitPlayerPreferences,
         getDefaultSpeed = { defaultSpeedCache },
         onControllerConnected = {
             restoreActiveSessionIfPresent()
@@ -704,7 +707,7 @@ class PlayerViewModel(
         sessionCoordinator.release(playerListener)
         clearManualSubtitleState()
         WebPlaybackSession.clear()
-        // 注意：PlaybackProgressTracker 内部的 persistScope 有意不取消，保证最后一次位置写入完成
+        progressTracker.finishWrites()
     }
 
     class Factory(

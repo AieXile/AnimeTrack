@@ -55,6 +55,7 @@ internal class PlaybackSessionCoordinator(
     private val scope: CoroutineScope,
     private val uiState: MutableStateFlow<PlayerUiState>,
     private val progressTracker: PlaybackProgressTracker,
+    private val awaitPreferences: suspend () -> Unit,
     private val getDefaultSpeed: () -> Float,
     private val onControllerConnected: () -> Unit,
     private val findLocalFile: (mediaId: String) -> LocalMediaEntity?,
@@ -79,7 +80,17 @@ internal class PlaybackSessionCoordinator(
     /** 本次起播期望的初始位置：用于 READY 时校验位置是否被字幕合并重启丢掉 */
     var expectedStartPositionMs: Long = 0L
 
+    private var connectionJob: Job? = null
+
     fun connect(playerListener: Player.Listener, controllerListener: MediaController.Listener) {
+        connectionJob = scope.launch {
+            // 冷启动复用 Application 已在 IO 线程执行的首次读取，避免首个视频使用默认解码器。
+            awaitPreferences()
+            bindController(playerListener, controllerListener)
+        }
+    }
+
+    private fun bindController(playerListener: Player.Listener, controllerListener: MediaController.Listener) {
         val sessionToken = SessionToken(
             application,
             ComponentName(application, PlaybackService::class.java)
@@ -279,6 +290,7 @@ internal class PlaybackSessionCoordinator(
                 progressTracker.seedWatchedMsFromSaved(mediaId)
             }
             expectedStartPositionMs = startPosition
+            progressTracker.resetPosition(startPosition)
             c.trackSelectionParameters = c.trackSelectionParameters.buildUpon()
                 .clearOverridesOfType(C.TRACK_TYPE_VIDEO).build()
             PlaybackTrace.event { "start.single pos=$startPosition play=$playWhenReady subtitles=${resolvedItem.localConfiguration?.subtitleConfigurations?.size ?: 0}" }
@@ -291,9 +303,6 @@ internal class PlaybackSessionCoordinator(
                 it.copy(
                     isPreparingMedia = false,
                     isResolvingMedia = false,
-                    currentPositionMs = startPosition,
-                    durationMs = 0,
-                    bufferedPositionMs = 0,
                     playWhenReady = c.playWhenReady,
                     isBuffering = c.playbackState == Player.STATE_BUFFERING
                 )
@@ -321,6 +330,7 @@ internal class PlaybackSessionCoordinator(
                 items
             }
             expectedStartPositionMs = startPosition
+            progressTracker.resetPosition(startPosition)
             PlaybackTrace.event { "start.playlist index=$startIndex pos=$startPosition" }
             c.setMediaItems(resolvedItems, startIndex, startPosition)
             c.prepare()
@@ -342,6 +352,7 @@ internal class PlaybackSessionCoordinator(
      * 已连接直接返回；页面退出或连接失败返回 null。
      */
     private suspend fun awaitController(): MediaController? {
+        connectionJob?.join()
         controller?.let { return it }
         val future = controllerFuture ?: return null
         return suspendCancellableCoroutine { cont ->
@@ -415,6 +426,8 @@ internal class PlaybackSessionCoordinator(
         // （后台播放指锁屏/切换其他应用场景；页面销毁不应留下无界面的持续播放）
         // 连接尚未完成就退出：取消挂起的连接，否则 controller 迟到后无人释放，
         // binder 连接会阻止 stopService 销毁服务 → 通知栏媒体卡片残留
+        connectionJob?.cancel()
+        connectionJob = null
         controllerFuture?.let { if (!it.isDone) it.cancel(true) }
         controllerFuture = null
         controller?.let {

@@ -4,15 +4,16 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import java.io.File
 
 /**
  * 采集专用 UI 驱动。
  *
- * 交互使用系统输入事件（`input swipe/tap`）而不是 UiAutomator 节点查询：
- * 本项目的采集设备（ColorOS）上节点查询会阻塞 UiAutomation，导致录制停住。
- * 点击位置按屏幕比例计算，首启/数据/材质均由采集包自身（BENCHMARK_MODE）处理。
+ * 使用简体中文采集包的语义节点确认页面，避免布局变化后误点或退出应用。
  */
 internal class BaselineUiJourney(private val device: UiDevice) {
     private val testContext = InstrumentationRegistry.getInstrumentation().context
@@ -51,9 +52,10 @@ internal class BaselineUiJourney(private val device: UiDevice) {
 
     fun runHotPaths(style: String) {
         phase = "$style/hotpaths"
-        scrollGrid()
         openDetailAndBack()
         navigateTabs()
+        scrollGrid()
+        mark("hot paths complete")
     }
 
     fun scrollGrid() {
@@ -70,61 +72,62 @@ internal class BaselineUiJourney(private val device: UiDevice) {
 
     fun openDetailAndBack() {
         mark("open detail and back")
-        tap(0.18f, 0.26f)
+        tap(By.descStartsWith("Profile Sample "))
+        node(By.text("观看进度"))
         SystemClock.sleep(1_200)
-        swipe(0.5f, 0.75f, 0.5f, 0.35f, 300)
-        SystemClock.sleep(500)
-        swipe(0.5f, 0.35f, 0.5f, 0.75f, 300)
-        SystemClock.sleep(500)
-        device.executeShellCommand("input keyevent 4")
+        val hint = By.text("未关联 Bangumi").pkg(PACKAGE_NAME)
+        if (device.hasObject(hint)) {
+            checkForeground()
+            device.pressBack()
+            check(device.wait(Until.gone(hint), 3_000))
+            SystemClock.sleep(400)
+        }
+        scrollPage()
+        checkForeground()
+        device.pressBack()
+        node(By.desc("首页"))
         SystemClock.sleep(900)
     }
 
     private fun navigateTabs() {
-        mark("pager swipe")
-        swipe(0.20f, 0.94f, 0.63f, 0.94f, 300)
-        SystemClock.sleep(900)
-        tap(0.18f, 0.94f)
+        for ((tab, marker) in listOf("设置" to "同步你的追番数据", "看板" to "追番看板", "时间线" to "正在观看")) {
+            tap(By.desc(tab))
+            node(By.text(marker))
+            mark("$tab ready")
+            SystemClock.sleep(900)
+            scrollPage()
+        }
+        tap(By.desc("首页"))
+        node(By.descStartsWith("Profile Sample "))
         SystemClock.sleep(700)
+    }
 
-        mark("settings page")
-        tap(0.63f, 0.94f)
-        SystemClock.sleep(900)
+    private fun scrollPage() {
         swipe(0.5f, 0.75f, 0.5f, 0.35f, 300)
         SystemClock.sleep(500)
         swipe(0.5f, 0.35f, 0.5f, 0.75f, 300)
         SystemClock.sleep(500)
-
-        mark("schedule page")
-        tap(0.48f, 0.94f)
-        SystemClock.sleep(900)
-        swipe(0.5f, 0.75f, 0.5f, 0.35f, 300)
-        SystemClock.sleep(500)
-        swipe(0.5f, 0.35f, 0.5f, 0.75f, 300)
-        SystemClock.sleep(500)
-
-        mark("timeline page")
-        tap(0.33f, 0.94f)
-        SystemClock.sleep(900)
-        swipe(0.5f, 0.75f, 0.5f, 0.35f, 300)
-        SystemClock.sleep(500)
-        swipe(0.5f, 0.35f, 0.5f, 0.75f, 300)
-        SystemClock.sleep(500)
-
-        mark("back home")
-        tap(0.18f, 0.94f)
-        SystemClock.sleep(700)
-        mark("hot paths complete")
     }
 
     private fun swipe(fromX: Float, fromY: Float, toX: Float, toY: Float, durationMs: Int) {
+        checkForeground()
         device.executeShellCommand(
             "input swipe ${px(fromX)} ${py(fromY)} ${px(toX)} ${py(toY)} $durationMs"
         )
     }
 
-    private fun tap(fractionX: Float, fractionY: Float) {
-        device.executeShellCommand("input tap ${px(fractionX)} ${py(fractionY)}")
+    private fun checkForeground() {
+        check(device.currentPackageName == PACKAGE_NAME) { "[$phase] 采集包已离开前台" }
+    }
+
+    private fun node(selector: BySelector) = checkNotNull(
+        device.wait(Until.findObject(selector.pkg(PACKAGE_NAME)), 5_000)
+    ) { "[$phase] 采集包未找到 $selector" }
+
+    private fun tap(selector: BySelector) {
+        val target = node(selector)
+        checkForeground()
+        target.click()
     }
 
     private fun px(fraction: Float) = (width * fraction).toInt()

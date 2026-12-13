@@ -650,7 +650,10 @@ class LocalMediaScanTest {
             db.version = 31
         }
         val migrated = Room.databaseBuilder(context, AnimeDatabase::class.java, filename)
-            .addMigrations(AnimeDatabase.MIGRATION_31_32, AnimeDatabase.MIGRATION_32_33).build()
+            .addMigrations(
+                AnimeDatabase.MIGRATION_31_32, AnimeDatabase.MIGRATION_32_33,
+                AnimeDatabase.MIGRATION_33_34, AnimeDatabase.MIGRATION_34_35
+            ).build()
         try {
             val item = checkNotNull(migrated.localMediaDao().getMediaById(50))
             assertEquals(7, item.matchedAnimeId)
