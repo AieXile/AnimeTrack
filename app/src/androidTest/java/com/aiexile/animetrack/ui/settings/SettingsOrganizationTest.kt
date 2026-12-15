@@ -229,20 +229,24 @@ class SettingsOrganizationTest {
         val account = compose.onAllNodesWithText(text(R.string.settings_section_account_sync)).onLast()
         account.assertIsDisplayed()
         val anchorY = account.fetchSemanticsNode().boundsInRoot.center.y.toInt()
-        fun assertOpaquePartialPage() {
+        fun destinationTint(): Float {
             val frame = compose.onRoot().captureToImage().toPixelMap()
-            // 卡片内部应完全覆盖首页，轮廓外仍显示设置页，不能整屏叠色。
-            assertEquals(Color.Red, frame[frame.width / 2, anchorY])
-            assertTrue(frame[frame.width / 2, frame.height * 95 / 100] != Color.Red)
+            // 红色测试页只应在展开边界内淡入，减去底部颜色以排除整屏淡入。
+            val inside = frame[frame.width / 2, anchorY]
+            val outside = frame[frame.width / 2, frame.height * 99 / 100]
+            return (inside.red - inside.green) - (outside.red - outside.green)
         }
         compose.mainClock.autoAdvance = false
         account.performClick()
-        compose.mainClock.advanceTimeBy(112)
+        compose.mainClock.advanceTimeBy(80)
         compose.runOnIdle {
             assertTrue(isSharedTransitionActive())
             assertTrue(entering())
         }
-        assertOpaquePartialPage()
+        // 前 105 ms 由原卡片展开，随后二级页才逐渐显现。
+        assertTrue(destinationTint() < 0.2f)
+        compose.mainClock.advanceTimeBy(128)
+        assertTrue(destinationTint() in 0.2f..0.95f)
         compose.mainClock.autoAdvance = true
         compose.onNodeWithText("Account destination").assertIsDisplayed()
         compose.mainClock.autoAdvance = false
@@ -251,9 +255,12 @@ class SettingsOrganizationTest {
             assertTrue(!isSharedTransitionActive())
             assertTrue(goBack())
         }
-        compose.mainClock.advanceTimeBy(144)
+        compose.mainClock.advanceTimeBy(80)
         compose.runOnIdle { assertTrue(isSharedTransitionActive()) }
-        assertOpaquePartialPage()
+        val returningTint = destinationTint()
+        assertTrue(returningTint > 0.2f)
+        compose.mainClock.advanceTimeBy(128)
+        assertTrue(destinationTint() < 0.2f)
         compose.mainClock.autoAdvance = true
         compose.onAllNodesWithText(text(R.string.settings_section_account_sync)).onLast().assertIsDisplayed()
         compose.onNodeWithText("Account destination").assertDoesNotExist()

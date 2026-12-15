@@ -681,23 +681,21 @@ fun SettingsScreen(
                             }
 
                             val scale by rememberSettingsTileEntranceScale(playEntrance, startEntrance, 0)
-                            Box(Modifier.fillMaxWidth()) {
-                                SettingsTileAnchor(tileTransition, Routes.LOGIN)
-                                AccountStatusTile(
-                                    title = stringResource(R.string.settings_section_account_sync),
-                                    subtitle = loginSubtitle,
-                                    avatarUrl = accountAvatar,
-                                    showAttention = anyTokenExpired,
-                                    modifier = Modifier.fillMaxWidth().graphicsLayer {
-                                        scaleX = scale
-                                        scaleY = scale
-                                    },
-                                    onClick = {
-                                        tileTransition?.select(Routes.LOGIN)
-                                        navigateQuickSetting(QuickSettingDestination.LOGIN)
-                                    }
-                                )
-                            }
+                            val bounds = settingsTileBounds(tileTransition, Routes.LOGIN)
+                            AccountStatusTile(
+                                title = stringResource(R.string.settings_section_account_sync),
+                                subtitle = loginSubtitle,
+                                avatarUrl = accountAvatar,
+                                showAttention = anyTokenExpired,
+                                modifier = Modifier.fillMaxWidth().then(bounds).graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                },
+                                onClick = {
+                                    tileTransition?.select(Routes.LOGIN)
+                                    navigateQuickSetting(QuickSettingDestination.LOGIN)
+                                }
+                            )
                         }
                     }
                     item(key = "bento_tiles") {
@@ -2361,10 +2359,12 @@ private fun BentoReorderableGrid(
                         val entranceScale by rememberSettingsTileEntranceScale(
                             playEntrance, startEntrance, (index + 1) * 40L
                         )
+                        val sharedBounds = if (editMode) Modifier else settingsTileBounds(tileTransition, tileId.route)
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .then(if (isBig) Modifier.height(bigHeight) else Modifier)
+                                .then(sharedBounds)
                                 .graphicsLayer {
                                     val scale = dragScale * entranceScale
                                     scaleX = scale
@@ -2376,7 +2376,6 @@ private fun BentoReorderableGrid(
                                     }
                                 }
                         ) {
-                            if (!editMode) SettingsTileAnchor(tileTransition, tileId.route)
                             tileContent(tileId, isBig, dragHandleModifier, clickEnabled)
                         }
                     }
