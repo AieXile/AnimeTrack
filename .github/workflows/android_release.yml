@@ -21,6 +21,7 @@ jobs:
       contents: write
     env:
       RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+      IS_PREVIEW: ${{ endsWith(inputs.release_tag || github.ref_name, '-preview') }}
 
     steps:
       - name: Validate release tag
@@ -97,6 +98,8 @@ jobs:
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: AnimeTrack ${{ env.RELEASE_TAG }}
+          prerelease: ${{ env.IS_PREVIEW }}
+          make_latest: ${{ env.IS_PREVIEW != 'true' }}
           body: |
             ${{ steps.changelog.outputs.log_body }}
 
@@ -114,6 +117,7 @@ jobs:
       # 需要仓库 Secret `ADMIN_API_KEY`（与服务端 .env 的 ADMIN_API_KEY 一致）；
       # 未配置时跳过，不阻塞发版。延迟 60 秒给服务端 update 元数据同步留出时间。
       - name: Broadcast app_update via SSE
+        if: env.IS_PREVIEW != 'true'
         env:
           ADMIN_API_KEY: ${{ secrets.ADMIN_API_KEY }}
         run: |
@@ -129,6 +133,7 @@ jobs:
             || echo "app_update 广播失败（不影响发版）"
 
       - name: Convert changelog to Telegram HTML
+        if: env.IS_PREVIEW != 'true'
         id: tg_changelog
         env:
           TAG: ${{ env.RELEASE_TAG }}
@@ -174,6 +179,7 @@ jobs:
           PYEOF
 
       - name: Notify Telegram
+        if: env.IS_PREVIEW != 'true'
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

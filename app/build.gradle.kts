@@ -32,8 +32,8 @@ android {
         applicationId = "com.aiexile.animetrack"
         minSdk = 26
         targetSdk = 34
-        versionCode = 48
-        versionName = "v1.1.0"
+        versionCode = 49
+        versionName = "v1.1.1-preview"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
